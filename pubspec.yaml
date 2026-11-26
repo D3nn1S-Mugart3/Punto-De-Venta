@@ -25,6 +25,9 @@ dependencies:
   # Formato de moneda y fechas
   intl: ^0.20.2
 
+  # Hash de contraseñas de los usuarios del sistema
+  crypto: ^3.0.6
+
   # Cámara en Windows (implementación oficial de camera para desktop)
   camera: ^0.11.1
   camera_windows: ^0.2.1+5

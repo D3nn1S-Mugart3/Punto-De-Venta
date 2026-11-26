@@ -22,7 +22,40 @@ comunes.
 
 ---
 
-## 2. Probar el escáner USB
+## 2. Arranque de turno, usuario y fondo de caja
+
+Al abrir la aplicación lo primero es identificarse y abrir el turno.
+
+1. Abre la app (`flutter run -d windows` o el `.exe`).
+2. **Esperado:** aparece la pantalla **"Comenzar nuevo turno"** con el texto
+   "Por favor, ingresa tu usuario para continuar", los campos **Usuario** y
+   **Contraseña** y los botones **Acceder** y **Salir**.
+3. **Primer ingreso:** escribe el usuario `admin` y la clave `12345` (la propia
+   pantalla lo recuerda en un aviso) y presiona **Acceder**.
+4. **Esperado:** aparece **"¿Efectivo inicial en Caja?"** con el campo de monto.
+   Escribe el fondo con el que inicia el turno (por ejemplo `500`) y presiona
+   **Comenzar turno**.
+5. **Esperado:** entras al sistema y el cuadro **En caja** muestra el monto
+   indicado.
+6. Con credenciales incorrectas debe aparecer "Usuario o contraseña incorrectos."
+   y no dejar entrar.
+
+> **Salir** cierra la aplicación. Si la cierras con el turno todavía abierto
+> aparece un cuadro que ofrece **cerrar turno** (pide el efectivo contado y
+> calcula la diferencia antes de salir), **salir sin cerrar turno** o
+> **cancelar**.
+
+### Barra lateral colapsable
+
+- En la parte superior izquierda hay un botón de **tres líneas**: al presionarlo
+  la barra se reduce a solo iconos y el nombre de cada apartado aparece como
+  aviso al pasar el puntero por encima.
+- Al presionarlo de nuevo vuelve a mostrar los nombres.
+- **Ajustes** queda separado al pie de la barra, debajo de las demás secciones.
+
+---
+
+## 3. Probar el escáner USB
 
 El escáner USB debe estar en modo **teclado (HID)**. Esa es la configuración
 de fábrica: el escáner "escribe" los dígitos del código y termina con **Enter**.
@@ -67,7 +100,7 @@ de fábrica: el escáner "escribe" los dígitos del código y termina con **Ente
 
 ---
 
-## 3. Probar la cámara
+## 4. Probar la cámara
 
 1. En la pestaña **Venta**, oprime el botón de cámara (o **F4**).
 2. Permite el acceso a la cámara si Windows lo pide.
@@ -83,10 +116,11 @@ de fábrica: el escáner "escribe" los dígitos del código y termina con **Ente
 
 ---
 
-## 4. Prueba completa del flujo (recomendado)
+## 5. Prueba completa del flujo (recomendado)
 
-1. Pestaña **Caja**: haz una **Apertura** (por ejemplo $500) y confirma que
-   **En caja** muestra $500.00.
+1. Al abrir la app, inicia turno con el usuario `admin` y la clave `12345`, y
+   registra el fondo inicial (por ejemplo `500`). Confirma que **En caja**
+   muestra $500.00.
 2. Pestaña **Productos**: da de alta 2 productos con código, precio y 10 de
    existencias.
 3. Pestaña **Venta**: escanea uno dos veces y el otro una vez.
@@ -98,11 +132,11 @@ de fábrica: el escáner "escribe" los dígitos del código y termina con **Ente
 
 ---
 
-## 5. Solución de problemas
+## 6. Solución de problemas
 
 | Síntoma | Causa probable | Solución |
 | --- | --- | --- |
-| El escáner no hace nada al escanear | Modo de trabajo equivocado (RS-232/oem) o sin sufijo Enter | Configurar modo HID/teclado y sufijo Enter (sección 2). Probar primero tecleando un código manualmente |
+| El escáner no hace nada al escanear | Modo de trabajo equivocado (RS-232/oem) o sin sufijo Enter | Configurar modo HID/teclado y sufijo Enter (sección 3). Probar primero tecleando un código manualmente |
 | El código se escribe pero no agrega el producto | El escáner no manda Enter (o manda doble Enter) | Configurar sufijo CR/LF; si manda doble, el primer Enter agrega y el segundo puede vaciar el stock del código en el campo — probar con un solo sufijo |
 | Se agrega el producto "solo" al escribir normal | El campo de monto o búsqueda tiene el foco y el escáner no está conectado | Verificar conexión; el escaneo global se ignora cuando un campo de texto tiene el foco (comportamiento intencional) |
 | Las letras del teclado normal no agregan productos | Correcto: solo se agrega con Enter (tecleo manual) | Teclear el código y presionar "Agregar" o Enter |
@@ -113,6 +147,9 @@ de fábrica: el escáner "escribe" los dígitos del código y termina con **Ente
 | La app no abre (.exe solito) | Falta la carpeta `data` junto al exe | Mantener `punto_venta.exe` y su carpeta `data` juntos al copiar |
 | El saldo de caja no coincide | Varias cajas/concurrentes o edición manual de la BD | El sistema es de una sola caja; verificar movimientos en la pestaña Caja |
 | Cuadro "En caja" no se actualiza tras cobrar | Caso raro | Cambiar de pestaña y volver; al iniciar la app el saldo se lee de la BD |
+| No puedo entrar con `admin` / `12345` | La base ya tiene usuarios (se cambió la clave o se creó otro administrador antes) | Pedir las credenciales vigentes al encargado; el usuario `admin`/`12345` solo se crea cuando todavía no existe ningún usuario |
+| Al cerrar la ventana no aparece el cuadro del turno abierto | El turno ya está cerrado | Sin turno abierto la app cierra de inmediato; verificar en la pestaña **Caja** que exista un turno abierto |
+| El cuadro de cierre no deja salir tras "Cerrar turno" | El efectivo contado tenía un formato inválido | Escribir el monto solo con números y punto decimal (ej. `1520.50`) y volver a intentar |
 
 ### Dónde ver los datos
 
@@ -122,8 +159,14 @@ de fábrica: el escáner "escribe" los dígitos del código y termina con **Ente
 
 ---
 
-## 6. Checklist final
+## 7. Checklist final
 
+- [ ] Al abrir la app aparece **"Comenzar nuevo turno"** pidiendo usuario.
+- [ ] Se entra con `admin` / `12345` y se registra el **efectivo inicial**.
+- [ ] Credenciales incorrectas muestran el aviso y no dejan entrar.
+- [ ] El botón **Salir** cierra la aplicación.
+- [ ] Al cerrar con turno abierto aparece el cuadro (cerrar turno / salir sin cerrar / cancelar).
+- [ ] El botón de **tres líneas** colapsa la barra a solo iconos y **Ajustes** queda al pie.
 - [ ] Escáner USB escribe el código en campos de texto.
 - [ ] Escanear en **Venta** agrega productos y cantidades.
 - [ ] Código desconocido muestra aviso.

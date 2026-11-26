@@ -462,6 +462,28 @@ class CashSession {
   );
 }
 
+/// Usuario del sistema que inicia turno.
+class AppUser {
+  const AppUser({
+    required this.id,
+    required this.username,
+    required this.fullName,
+    this.active = true,
+  });
+
+  final int id;
+  final String username;
+  final String fullName;
+  final bool active;
+
+  factory AppUser.fromMap(Map<String, Object?> map) => AppUser(
+    id: map['id'] as int,
+    username: map['username'] as String? ?? '',
+    fullName: map['full_name'] as String? ?? '',
+    active: (map['active'] as int? ?? 1) == 1,
+  );
+}
+
 /// Movimiento del cajón de efectivo.
 class CashTransaction {
   const CashTransaction({

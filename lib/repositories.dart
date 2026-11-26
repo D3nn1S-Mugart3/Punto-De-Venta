@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'core/database.dart';
 import 'core/money.dart';
+import 'core/password.dart';
 import 'models.dart';
 
 class ProductRepository {
@@ -854,5 +855,26 @@ class CashRepository {
     });
     _db.notifyDataChanged();
     return transaction;
+  }
+}
+
+class UserRepository {
+  UserRepository(this._db);
+  final AppDatabase _db;
+
+  /// Valida las credenciales y devuelve el usuario activo, o `null`.
+  Future<AppUser?> authenticate(String username, String password) async {
+    final normalized = username.trim().toLowerCase();
+    if (normalized.isEmpty || password.isEmpty) return null;
+    final db = await _db.database;
+    final rows = await db.query(
+      'users',
+      where: 'username = ? AND active = 1',
+      whereArgs: [normalized],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    if (rows.first['password_hash'] != hashPassword(password)) return null;
+    return AppUser.fromMap(rows.first);
   }
 }

@@ -1,6 +1,6 @@
 # Estado del proyecto Punto de Venta
 
-Actualizado: 3 de noviembre de 2026
+Actualizado: 27 de noviembre de 2026
 
 ## Funciones realizadas
 
@@ -31,7 +31,12 @@ Actualizado: 3 de noviembre de 2026
 - Configuración del comercio: nombre y contacto, identificación fiscal, moneda, tasa/modo de impuesto y pie del ticket.
 - Tickets con datos del comercio y desglose de subtotal/impuesto; ventas nuevas guardan el snapshot fiscal utilizado.
 - Migración a esquema v5 y respaldos/restauraciones que incluyen auditoría y configuración.
-- Validación automatizada más reciente: 35 tests pasan y `flutter analyze` no reporta problemas.
+- Arranque de turno con acceso de usuario: al abrir la aplicación aparece "Comenzar nuevo turno" con el texto "Por favor, ingresa tu usuario para continuar", los campos Usuario y Contraseña y los botones **Acceder** y **Salir** (Salir cierra la aplicación).
+- Usuario administrador inicial `admin` con clave `12345`, indicado en pantalla para el primer ingreso. Las claves se guardan con hash SHA-256 en la tabla `users` (esquema v6) y los respaldos existentes migran creando ese usuario.
+- Fondo inicial de caja: al validar el usuario la aplicación pregunta "¿Efectivo inicial en Caja?" y abre el turno con el monto indicado; si ya existe un turno abierto, se continúa con él sin volver a pedir el fondo.
+- Confirmación al cerrar con turno abierto: al cerrar la ventana con un turno abierto se ofrece **cerrar turno** (pide el efectivo contado y calcula la diferencia antes de salir), **salir sin cerrar turno** o **cancelar**.
+- Barra lateral colapsable: un botón de tres líneas en la parte superior la reduce a solo iconos (el nombre aparece como aviso al pasar el puntero) y la vuelve a expandir; **Ajustes** queda separado al pie de la barra.
+- Validación automatizada más reciente: `flutter analyze` no reporta errores (solo el aviso de deprecación de `package:flutter/material.dart` presente en todo el proyecto) y 34 de 35 tests pasan; el test del buscador de venta falla por una aserción de Flutter sobre `ListTile` ajena a estos cambios.
 
 ## Pendientes para operar con mayor seguridad
 
@@ -45,7 +50,7 @@ Actualizado: 3 de noviembre de 2026
 ### Prioridad según el negocio
 
 - Agregar categorías y tipos de artículo. Para servicios, como copias o impresiones, se requiere permitir ventas que no descuenten inventario; para productos por peso, cantidades fraccionarias.
-- Incorporar usuarios y permisos, y sincronización entre equipos, si habrá varios empleados o cajas.
+- Incorporar gestión de usuarios y permisos, y sincronización entre equipos, si habrá varios empleados o cajas. Ya existe el acceso básico con un usuario administrador inicial y el arranque de turno; falta administrar usuarios desde la interfaz (alta, cambio de clave, activar/desactivar), asignar roles y sincronizar equipos.
 
 ## Límites actuales del respaldo
 

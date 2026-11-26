@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../state/pos_controller.dart';
 import '../state/business_settings_controller.dart';
+import 'app_theme.dart';
 import 'backup_screen.dart';
 import 'business_settings_screen.dart';
 import 'cash_screen.dart';
@@ -10,7 +11,32 @@ import 'history_screen.dart';
 import 'pos_screen.dart';
 import 'products_screen.dart';
 
-/// Contenedor principal: barra de navegación lateral con las secciones.
+/// Una sección de la barra lateral.
+class _Destination {
+  const _Destination(this.icon, this.selectedIcon, this.label);
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+}
+
+const _destinations = <_Destination>[
+  _Destination(Icons.point_of_sale_outlined, Icons.point_of_sale, 'Venta'),
+  _Destination(Icons.payments_outlined, Icons.payments, 'Caja'),
+  _Destination(Icons.inventory_2_outlined, Icons.inventory_2, 'Productos'),
+  _Destination(Icons.receipt_long_outlined, Icons.receipt_long, 'Historial'),
+  _Destination(Icons.backup_outlined, Icons.backup, 'Respaldo'),
+];
+
+/// Ajustes vive separado, al pie de la barra lateral.
+const _settings = _Destination(
+  Icons.settings_outlined,
+  Icons.settings,
+  'Ajustes',
+);
+final _settingsIndex = _destinations.length;
+
+/// Contenedor principal: barra lateral colapsable con las secciones.
 /// Usa [IndexedStack] para que la venta activa no se pierda al cambiar de
 /// sección.
 class HomeShell extends StatefulWidget {
@@ -23,6 +49,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   int _screenRevision = 0;
+  bool _extended = true;
 
   void _refreshAfterRestore() {
     context.read<PosController>().clearCart();
@@ -35,48 +62,11 @@ class _HomeShellState extends State<HomeShell> {
     return Scaffold(
       body: Row(
         children: [
-          NavigationRail(
-            extended: true,
+          _Sidebar(
+            extended: _extended,
             selectedIndex: _index,
-            onDestinationSelected: (value) => setState(() => _index = value),
-            // Se eliminó 'labelType' ya que genera conflicto con 'extended: true'
-            destinations: const [
-              NavigationRailDestination(
-                icon: Icon(Icons.point_of_sale_outlined),
-                selectedIcon: Icon(Icons.point_of_sale),
-                label: Text('Venta'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.payments_outlined),
-                selectedIcon: Icon(Icons.payments),
-                label: Text('Caja'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.inventory_2_outlined),
-                selectedIcon: Icon(Icons.inventory_2),
-                label: Text('Productos'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.receipt_long_outlined),
-                selectedIcon: Icon(Icons.receipt_long),
-                label: Text('Historial'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.backup_outlined),
-                selectedIcon: Icon(Icons.backup),
-                label: Text('Respaldo'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings),
-                label: Text('Configuración'),
-              ),
-              // NavigationRailDestination(
-              //   icon: Icon(Icons.settings_outlined),
-              //   selectedIcon: Icon(Icons.settings),
-              //   label: Text('Configuración'),
-              // ),
-            ],
+            onToggle: () => setState(() => _extended = !_extended),
+            onSelected: (value) => setState(() => _index = value),
           ),
           const VerticalDivider(width: 1, thickness: 1),
           Expanded(
@@ -89,12 +79,162 @@ class _HomeShellState extends State<HomeShell> {
                 HistoryScreen(key: ValueKey('history_$_screenRevision')),
                 BackupScreen(onRestored: _refreshAfterRestore),
                 const BusinessSettingsScreen(),
-                const BusinessSettingsScreen(),
               ],
             ),
           ),
         ],
       ),
     );
+  }
+}
+
+/// Barra lateral que puede mostrar solo iconos o iconos con nombre.
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({
+    required this.extended,
+    required this.selectedIndex,
+    required this.onToggle,
+    required this.onSelected,
+  });
+
+  final bool extended;
+  final int selectedIndex;
+  final VoidCallback onToggle;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      width: extended ? 208 : 68,
+      color: AppColors.background,
+      // Los nombres se muestran solo cuando el ancho ya alcanza, para que la
+      // animación no provoque desbordes mientras la barra se estira.
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final showLabels = constraints.maxWidth >= 150;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: onToggle,
+                      icon: Icon(extended ? Icons.menu_open : Icons.menu),
+                      tooltip: extended ? 'Ocultar nombres' : 'Mostrar nombres',
+                      color: AppColors.primary,
+                    ),
+                    if (showLabels)
+                      Expanded(
+                        child: Text(
+                          'Menú',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: AppColors.text,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              const SizedBox(height: 8),
+              for (var i = 0; i < _destinations.length; i++)
+                _SidebarTile(
+                  destination: _destinations[i],
+                  selected: selectedIndex == i,
+                  showLabels: showLabels,
+                  onTap: () => onSelected(i),
+                ),
+              const Spacer(),
+              const Divider(height: 1),
+              const SizedBox(height: 4),
+              _SidebarTile(
+                destination: _settings,
+                selected: selectedIndex == _settingsIndex,
+                showLabels: showLabels,
+                onTap: () => onSelected(_settingsIndex),
+              ),
+              const SizedBox(height: 10),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Elemento de la barra lateral con icono y, si la barra está extendida, su
+/// nombre.
+class _SidebarTile extends StatelessWidget {
+  const _SidebarTile({
+    required this.destination,
+    required this.selected,
+    required this.showLabels,
+    required this.onTap,
+  });
+
+  final _Destination destination;
+  final bool selected;
+  final bool showLabels;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = selected ? AppColors.primary : AppColors.muted;
+
+    final tile = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: Material(
+        color: selected
+            ? theme.colorScheme.primaryContainer
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              mainAxisAlignment: showLabels
+                  ? MainAxisAlignment.start
+                  : MainAxisAlignment.center,
+              children: [
+                Icon(
+                  selected ? destination.selectedIcon : destination.icon,
+                  color: color,
+                  size: 22,
+                ),
+                if (showLabels) ...[
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      destination.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: color,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Sin nombres, el título aparece al pasar el puntero.
+    return showLabels ? tile : Tooltip(message: destination.label, child: tile);
   }
 }

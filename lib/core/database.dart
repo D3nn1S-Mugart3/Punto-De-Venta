@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models.dart';
+import 'password.dart';
 
 /// Resultado de completar una venta de forma atómica.
 class SaleResult {
@@ -32,7 +33,11 @@ class AppDataChanges extends ChangeNotifier {
 
 /// Acceso centralizado a SQLite (FFI para escritorio).
 class AppDatabase {
-  static const schemaVersion = 5;
+  static const schemaVersion = 6;
+
+  /// Credenciales del usuario administrador creado en la primera ejecución.
+  static const defaultAdminUsername = 'admin';
+  static const defaultAdminPassword = '12345';
 
   AppDatabase._({this.overridePath});
   static final AppDatabase instance = AppDatabase._();
@@ -164,6 +169,10 @@ class AppDatabase {
         'total_cents = price_cents * quantity',
       );
     }
+    if (oldVersion < 6) {
+      await _createUsersTable(db);
+      await _seedDefaultUser(db);
+    }
   }
 
   Future<void> _addColumnIfMissing(
@@ -267,8 +276,38 @@ class AppDatabase {
 
     await _createAuditTables(db);
 
+    // Usuario administrador por defecto (admin / 12345).
+    await _createUsersTable(db);
+    await _seedDefaultUser(db);
+
     // Saldo inicial del cajón en $0.00.
     await db.insert('meta', {'key': 'cash_balance', 'value': '0'});
+  }
+
+  Future<void> _createUsersTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        full_name TEXT,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  /// Crea el usuario administrador inicial si aún no existe ningún usuario.
+  Future<void> _seedDefaultUser(DatabaseExecutor db) async {
+    final rows = await db.query('users', columns: ['id'], limit: 1);
+    if (rows.isNotEmpty) return;
+    await db.insert('users', {
+      'username': defaultAdminUsername,
+      'password_hash': hashPassword(defaultAdminPassword),
+      'full_name': 'Administrador',
+      'active': 1,
+      'created_at': DateTime.now().toIso8601String(),
+    });
   }
 
   Future<void> _createAuditTables(DatabaseExecutor db) async {
