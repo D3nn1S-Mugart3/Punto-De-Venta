@@ -1,0 +1,848 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../core/money.dart';
+import '../core/receipt.dart';
+import '../models.dart';
+import '../repositories.dart';
+import '../scanner/usb_scan_service.dart';
+import '../state/cash_controller.dart';
+import '../state/pos_controller.dart';
+import '../state/business_settings_controller.dart';
+import 'app_theme.dart';
+import 'camera_scanner_screen.dart';
+import 'widgets.dart';
+
+/// Pantalla principal del punto de venta.
+class PosScreen extends StatefulWidget {
+  const PosScreen({super.key, this.active = true});
+
+  /// Indica si esta pantalla es la pestaña visible; cuando es `false` el
+  /// escáner global no alimenta el carrito.
+  final bool active;
+
+  @override
+  State<PosScreen> createState() => _PosScreenState();
+}
+
+class _PosScreenState extends State<PosScreen> {
+  final TextEditingController _barcodeController = TextEditingController();
+  final FocusNode _scanFocus = FocusNode();
+  final TextEditingController _receivedText = TextEditingController();
+  StreamSubscription<PosEvent>? _eventSub;
+  late final UsbScanService _usb;
+  List<Product> _barcodeSuggestions = [];
+  int _suggestionGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _usb = context.read<UsbScanService>();
+    final pos = context.read<PosController>();
+    _eventSub = pos.events.listen(_onEvent);
+    _bindUsbScanner();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _requestScanFocus());
+  }
+
+  @override
+  void didUpdateWidget(covariant PosScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _bindUsbScanner();
+  }
+
+  void _bindUsbScanner() {
+    if (widget.active) {
+      _usb.onBarcode = _onScanned;
+    } else if (_usb.onBarcode == _onScanned) {
+      _usb.onBarcode = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_usb.onBarcode == _onScanned) _usb.onBarcode = null;
+    _eventSub?.cancel();
+    _barcodeController.dispose();
+    _scanFocus.dispose();
+    _receivedText.dispose();
+    super.dispose();
+  }
+
+  void _requestScanFocus() {
+    if (!mounted || !widget.active) return;
+    _scanFocus.requestFocus();
+  }
+
+  void _onScanned(String code) => _handleCode(code);
+
+  Future<void> _onEvent(PosEvent event) async {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final isError = event.type == PosEventType.error;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(event.message),
+          backgroundColor: isError
+              ? Theme.of(context).colorScheme.error
+              : Theme.of(context).colorScheme.inverseSurface,
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> _handleCode(String code) async {
+    final pos = context.read<PosController>();
+    _suggestionGeneration++;
+    _barcodeController.clear();
+    if (mounted && _barcodeSuggestions.isNotEmpty) {
+      setState(() => _barcodeSuggestions = []);
+    }
+    await pos.addBarcode(code);
+    if (mounted) _requestScanFocus();
+  }
+
+  void _onBarcodeChanged(String value) {
+    final query = value.trim();
+    final generation = ++_suggestionGeneration;
+    if (query.isEmpty) {
+      setState(() => _barcodeSuggestions = []);
+      return;
+    }
+    unawaited(_loadBarcodeSuggestions(query, generation));
+  }
+
+  Future<void> _loadBarcodeSuggestions(String query, int generation) async {
+    try {
+      final suggestions = await context
+          .read<ProductRepository>()
+          .byBarcodePrefix(query);
+      if (!mounted || generation != _suggestionGeneration) return;
+      setState(() => _barcodeSuggestions = suggestions);
+    } catch (_) {
+      if (!mounted || generation != _suggestionGeneration) return;
+      setState(() => _barcodeSuggestions = []);
+    }
+  }
+
+  Future<void> _selectBarcodeSuggestion(Product product) =>
+      _handleCode(product.barcode);
+
+  Future<void> _openCamara() async {
+    _usb.onBarcode = null;
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const CameraScannerScreen()),
+    );
+    if (!mounted) return;
+    _usb.onBarcode = _onScanned;
+    if (code != null && code.isNotEmpty) {
+      await _handleCode(code);
+    }
+    _requestScanFocus();
+  }
+
+  Future<void> _charge() async {
+    final pos = context.read<PosController>();
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await pos.charge();
+    if (!mounted || result == null) return;
+    _receivedText.clear();
+    unawaited(_printTicket(messenger, result.saleId));
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _ChangeDialog(
+        totalCents: result.totalCents,
+        changeCents: result.changeCents,
+      ),
+    );
+    _requestScanFocus();
+  }
+
+  Future<void> _printTicket(
+    ScaffoldMessengerState messenger,
+    int saleId,
+  ) async {
+    try {
+      final settings = context.read<BusinessSettingsController>().settings;
+      final sale = await context.read<SaleRepository>().byId(saleId);
+      if (sale == null) return;
+      final path = await saveSaleTicket(sale, settings: settings);
+      await openTicket(path);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Ticket guardado: $path'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('No se pudo generar el ticket: $error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  // ---- Monto recibido ----
+
+  void _clearReceived() {
+    _receivedText.clear();
+    context.read<PosController>().setReceivedFromText('');
+    _requestScanFocus();
+  }
+
+  void _setReceivedCents(int cents) {
+    final decimalDigits = context
+        .read<BusinessSettingsController>()
+        .settings
+        .decimalDigits;
+    _receivedText.text = (cents / 100).toStringAsFixed(decimalDigits);
+    _receivedText.selection = TextSelection.collapsed(
+      offset: _receivedText.text.length,
+    );
+    context.read<PosController>().setReceived(cents);
+    _requestScanFocus();
+  }
+
+  void _clear() {
+    context.read<PosController>().clearCart();
+    _receivedText.clear();
+    _requestScanFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final pos = context.watch<PosController>();
+    final cash = context.watch<CashController>();
+    final business = context.watch<BusinessSettingsController>().settings;
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.f2): _charge,
+        const SingleActivator(LogicalKeyboardKey.f3): _clear,
+        const SingleActivator(LogicalKeyboardKey.f4): _openCamara,
+      },
+      child: Scaffold(
+        backgroundColor: theme.colorScheme.surfaceContainerLowest,
+        body: Column(
+          children: [
+            _Header(
+              cashBalanceCents: cash.balanceCents,
+              businessName: business.businessName,
+            ),
+            if (pos.selling) const LinearProgressIndicator(minHeight: 4),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 7,
+                      child: Column(
+                        children: [
+                          _scanBar(theme: theme, pos: pos),
+                          const SizedBox(height: 12),
+                          Expanded(
+                            child: _itemsList(theme: theme, pos: pos),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    SizedBox(
+                      width: 360,
+                      child: _totalsPanel(
+                        theme: theme,
+                        pos: pos,
+                        hasOpenCashSession: cash.activeSession != null,
+                        settings: business,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _scanBar({required ThemeData theme, required PosController pos}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _barcodeController,
+                focusNode: _scanFocus,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                style: const TextStyle(fontSize: 17, letterSpacing: 1.2),
+                decoration: InputDecoration(
+                  hintText: 'Escanear o teclear código de barras…',
+                  prefixIcon: const Icon(Icons.qr_code_scanner),
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.control),
+                  ),
+                ),
+                onChanged: _onBarcodeChanged,
+                onSubmitted: _handleCode,
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(
+              tooltip: 'Escanear por cámara (F4)',
+              iconSize: 26,
+              onPressed: pos.selling ? null : _openCamara,
+              icon: const Icon(Icons.photo_camera_outlined),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonal(
+              onPressed: pos.selling
+                  ? null
+                  : () => _handleCode(_barcodeController.text),
+              child: const Text('Agregar'),
+            ),
+          ],
+        ),
+        if (_barcodeSuggestions.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Container(
+            constraints: const BoxConstraints(maxHeight: 260),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surface,
+              borderRadius: BorderRadius.circular(AppRadii.panel),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+            ),
+            child: ListView.separated(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              itemCount: _barcodeSuggestions.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final product = _barcodeSuggestions[index];
+                return ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.inventory_2_outlined),
+                  title: Text(
+                    product.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    'Código ${product.barcode} · Stock ${product.stock}',
+                  ),
+                  trailing: Text(formatCents(product.priceCents)),
+                  onTap: pos.selling
+                      ? null
+                      : () => _selectBarcodeSuggestion(product),
+                );
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _itemsList({required ThemeData theme, required PosController pos}) {
+    if (pos.items.isEmpty) {
+      return Container(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(AppRadii.panel),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.shopping_cart_outlined,
+              size: 72,
+              color: theme.colorScheme.outline,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Escanea productos para comenzar la venta',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.panel),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              'Artículos (${pos.itemCount})',
+              style: theme.textTheme.titleMedium,
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              itemCount: pos.items.length,
+              itemBuilder: (context, index) =>
+                  _itemRow(theme: theme, pos: pos, index: index),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _itemRow({
+    required ThemeData theme,
+    required PosController pos,
+    required int index,
+  }) {
+    final item = pos.items[index];
+    final product = item.product;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          onTap: () => _editQuantity(index),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              children: [
+                if (product.imagePath != null && product.imagePath!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadii.image),
+                      child: Image.file(
+                        File(product.imagePath!),
+                        width: 40,
+                        height: 40,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        product.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                      Text(
+                        '${formatCents(product.priceCents)} c/u',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                _qtyControl(theme: theme, pos: pos, index: index),
+                const SizedBox(width: 20),
+                SizedBox(
+                  width: 90,
+                  child: Text(
+                    formatCents(item.lineTotalCents),
+                    textAlign: TextAlign.right,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Quitar',
+                  onPressed: () => pos.removeItem(index),
+                  color: theme.colorScheme.error,
+                  icon: const Icon(Icons.remove_circle_outline),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _qtyControl({
+    required ThemeData theme,
+    required PosController pos,
+    required int index,
+  }) {
+    final item = pos.items[index];
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            onPressed: () => pos.decrement(index),
+            icon: const Icon(Icons.remove),
+          ),
+          SizedBox(
+            width: 34,
+            child: Text(
+              '${item.quantity}',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            onPressed: () => pos.increment(index),
+            icon: const Icon(Icons.add),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editQuantity(int index) async {
+    final pos = context.read<PosController>();
+    final item = pos.items[index];
+    final controller = TextEditingController(text: '${item.quantity}');
+    final qty = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(item.product.name),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Cantidad',
+            prefixIcon: Icon(Icons.numbers),
+          ),
+          onSubmitted: (value) =>
+              Navigator.pop(context, int.tryParse(value.trim())),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(context, int.tryParse(controller.text.trim())),
+            child: const Text('Aplicar'),
+          ),
+        ],
+      ),
+    );
+    if (qty != null && qty >= 1) {
+      pos.setQuantity(index, qty);
+      _requestScanFocus();
+    }
+  }
+
+  Widget _totalsPanel({
+    required ThemeData theme,
+    required PosController pos,
+    required bool hasOpenCashSession,
+    required BusinessSettings settings,
+  }) {
+    final received = pos.receivedCents;
+    final change = pos.changeCents;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.panel),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('TOTAL', style: theme.textTheme.labelLarge),
+            Text(
+              formatCents(pos.totalCents, settings: settings),
+              style: theme.textTheme.displaySmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (pos.taxCents > 0) ...[
+              const SizedBox(height: 8),
+              _summaryRow(theme, 'Subtotal', pos.subtotalCents, settings),
+              _summaryRow(theme, 'Impuesto', pos.taxCents, settings),
+            ],
+            const Divider(height: 24),
+            Text('Recibido', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            _moneyQuickGrid(theme: theme, pos: pos, settings: settings),
+            const SizedBox(height: 8),
+            AmountField(
+              controller: _receivedText,
+              label: 'Monto recibido',
+              prefix: const Icon(Icons.payments_outlined),
+              onChanged: pos.setReceivedFromText,
+              suffix: IconButton(
+                tooltip: 'Borrar monto',
+                onPressed: _clearReceived,
+                icon: const Icon(Icons.clear),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text('CAMBIO', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 4),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              child: _changeText(
+                theme: theme,
+                pos: pos,
+                received: received,
+                change: change,
+              ),
+            ),
+            if (received != null && change < 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Faltan ${formatCents(-change)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 20),
+            if (!hasOpenCashSession)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Abre un turno en Caja antes de cobrar.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(56),
+                textStyle: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onPressed: pos.canCharge && hasOpenCashSession ? _charge : null,
+              child: const Text('COBRAR  (F2)'),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: pos.items.isEmpty || pos.selling ? null : _clear,
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    label: const Text('Limpiar  (F3)'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _summaryRow(
+    ThemeData theme,
+    String label,
+    int amount,
+    BusinessSettings settings,
+  ) => Row(
+    children: [
+      Expanded(child: Text(label, style: theme.textTheme.bodySmall)),
+      Text(
+        formatCents(amount, settings: settings),
+        style: theme.textTheme.bodySmall,
+      ),
+    ],
+  );
+
+  Widget _changeText({
+    required ThemeData theme,
+    required PosController pos,
+    required int? received,
+    required int change,
+  }) {
+    final Color color;
+    final String text;
+    if (received == null) {
+      color = theme.colorScheme.outline;
+      text = '—';
+    } else if (change < 0) {
+      color = theme.colorScheme.error;
+      text = formatCents(pos.totalCents - received);
+    } else {
+      color = AppColors.success;
+      text = formatCents(change);
+    }
+    return KeyedSubtree(
+      key: ValueKey(text),
+      child: Text(
+        text,
+        style: theme.textTheme.displaySmall?.copyWith(
+          fontWeight: FontWeight.w800,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _moneyQuickGrid({
+    required ThemeData theme,
+    required PosController pos,
+    required BusinessSettings settings,
+  }) {
+    const bills = [20, 50, 100, 200, 500, 1000];
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final bill in bills)
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+            onPressed: () => _setReceivedCents(bill * 100),
+            child: Text(formatCents(bill * 100, settings: settings)),
+          ),
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          ),
+          onPressed: pos.items.isEmpty
+              ? null
+              : () => _setReceivedCents(pos.totalCents),
+          child: const Text('Exacto'),
+        ),
+      ],
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.cashBalanceCents, required this.businessName});
+
+  final int cashBalanceCents;
+  final String businessName;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      child: Row(
+        children: [
+          Icon(Icons.storefront, size: 28, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Text(
+            businessName.toUpperCase(),
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
+            ),
+          ),
+          const Spacer(),
+          Tooltip(
+            message: 'Dinero en el cajero',
+            child: Chip(
+              avatar: Icon(
+                Icons.payments,
+                size: 18,
+                color: theme.colorScheme.primary,
+              ),
+              label: Text(
+                'En caja: ${formatCents(cashBalanceCents)}',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChangeDialog extends StatelessWidget {
+  const _ChangeDialog({required this.totalCents, required this.changeCents});
+
+  final int totalCents;
+  final int changeCents;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      icon: const Icon(Icons.check_circle, size: 56, color: AppColors.success),
+      title: const Text('Venta completada'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Total: ${formatCents(totalCents)}',
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'CAMBIO A ENTREGAR',
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.outline,
+            ),
+          ),
+          Text(
+            formatCents(changeCents),
+            style: theme.textTheme.displayMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: AppColors.success,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Nueva venta'),
+        ),
+      ],
+    );
+  }
+}

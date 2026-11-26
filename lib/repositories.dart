@@ -1,0 +1,858 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+
+import 'core/database.dart';
+import 'core/money.dart';
+import 'models.dart';
+
+class ProductRepository {
+  ProductRepository(this._db);
+  final AppDatabase _db;
+
+  Future<List<Product>> getAll({String query = ''}) async {
+    final db = await _db.database;
+    final q = query.trim();
+    if (q.isEmpty) {
+      final rows = await db.query('products', orderBy: 'name COLLATE NOCASE');
+      return rows.map(Product.fromMap).toList();
+    }
+    final like = '%$q%';
+    final rows = await db.rawQuery(
+      'SELECT * FROM products '
+      'WHERE name LIKE ? OR barcode LIKE ? '
+      'ORDER BY name COLLATE NOCASE',
+      [like, like],
+    );
+    return rows.map(Product.fromMap).toList();
+  }
+
+  Future<Product?> byBarcode(String barcode) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'products',
+      where: 'barcode = ?',
+      whereArgs: [barcode.trim()],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Product.fromMap(rows.first);
+  }
+
+  Future<List<Product>> byBarcodePrefix(String prefix, {int limit = 8}) async {
+    final normalized = prefix.trim();
+    if (normalized.isEmpty) return const [];
+
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT * FROM products '
+      'WHERE barcode LIKE ? '
+      'ORDER BY CASE WHEN barcode = ? THEN 0 ELSE 1 END, barcode '
+      'LIMIT ?',
+      ['$normalized%', normalized, limit],
+    );
+    return rows.map(Product.fromMap).toList();
+  }
+
+  Future<int> insert(Product product) async {
+    final db = await _db.database;
+    final id = await db.transaction((txn) async {
+      final values = product.toMap()..['stock'] = 0;
+      final productId = await txn.insert('products', values);
+      if (product.stock > 0) {
+        await txn.insert('inventory_movements', {
+          'created_at': DateTime.now().toIso8601String(),
+          'kind': InventoryMovementKind.adjustment.name,
+          'product_id': productId,
+          'product_name': product.name,
+          'barcode': product.barcode,
+          'quantity_delta': product.stock,
+          'stock_after': product.stock,
+          'reason': 'Existencia inicial al crear el producto',
+        });
+        await txn.update(
+          'products',
+          {'stock': product.stock},
+          where: 'id = ?',
+          whereArgs: [productId],
+        );
+      }
+      return productId;
+    });
+    _db.notifyDataChanged();
+    return id;
+  }
+
+  Future<void> update(Product product) async {
+    final db = await _db.database;
+    await db.update(
+      'products',
+      product.toMap()
+        ..remove('id')
+        ..remove('stock'),
+      where: 'id = ?',
+      whereArgs: [product.id],
+    );
+    _db.notifyDataChanged();
+  }
+
+  Future<void> delete(int id) async {
+    final db = await _db.database;
+    final deleted = await db.transaction((txn) async {
+      final rows = await txn.query(
+        'products',
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final product = Product.fromMap(rows.first);
+      if (product.stock > 0) {
+        await txn.insert('inventory_movements', {
+          'created_at': DateTime.now().toIso8601String(),
+          'kind': InventoryMovementKind.adjustment.name,
+          'product_id': product.id,
+          'product_name': product.name,
+          'barcode': product.barcode,
+          'quantity_delta': -product.stock,
+          'stock_after': 0,
+          'reason': 'Producto eliminado del catálogo',
+        });
+      }
+      await txn.delete('products', where: 'id = ?', whereArgs: [id]);
+      return true;
+    });
+    if (deleted) _db.notifyDataChanged();
+  }
+}
+
+class SaleRepository {
+  SaleRepository(this._db);
+  final AppDatabase _db;
+
+  Future<List<Sale>> getAll() async {
+    final db = await _db.database;
+    final rows = await db.query('sales', orderBy: 'created_at DESC');
+
+    final sales = <Sale>[];
+    for (final row in rows) {
+      final saleId = row['id'] as int;
+      sales.add(
+        Sale.fromMap(
+          row,
+          await _itemsForSale(db, saleId),
+          await _returnsForSale(db, saleId),
+        ),
+      );
+    }
+    return sales;
+  }
+
+  /// Devuelve una venta con sus artículos, o null si no existe.
+  Future<Sale?> byId(int id) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'sales',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Sale.fromMap(
+      rows.first,
+      await _itemsForSale(db, id),
+      await _returnsForSale(db, id),
+    );
+  }
+
+  /// Venta más reciente con sus artículos (para el ticket tras cobrar).
+  Future<Sale?> latest() async {
+    final db = await _db.database;
+    final rows = await db.query('sales', orderBy: 'id DESC', limit: 1);
+    if (rows.isEmpty) return null;
+    return Sale.fromMap(
+      rows.first,
+      await _itemsForSale(db, rows.first['id'] as int),
+      await _returnsForSale(db, rows.first['id'] as int),
+    );
+  }
+
+  Future<List<SaleItem>> _itemsForSale(DatabaseExecutor db, int saleId) async {
+    final rows = await db.query(
+      'sale_items',
+      where: 'sale_id = ?',
+      whereArgs: [saleId],
+    );
+    return rows.map(SaleItem.fromMap).toList();
+  }
+
+  Future<List<SaleReturn>> _returnsForSale(
+    DatabaseExecutor db,
+    int saleId,
+  ) async {
+    final rows = await db.query(
+      'sale_returns',
+      where: 'sale_id = ?',
+      whereArgs: [saleId],
+      orderBy: 'created_at, id',
+    );
+    return rows.map(SaleReturn.fromMap).toList();
+  }
+
+  Future<int> returnItems({
+    required int saleId,
+    required Map<int, int> quantitiesBySaleItemId,
+    required String reason,
+  }) => _recordReturn(
+    saleId: saleId,
+    quantitiesBySaleItemId: quantitiesBySaleItemId,
+    reason: reason,
+    cancellation: false,
+  );
+
+  Future<int> cancel({required int saleId, required String reason}) async {
+    final sale = await byId(saleId);
+    if (sale == null) throw StateError('La venta ya no existe.');
+    if (sale.status != SaleStatus.completed) {
+      throw StateError(
+        'Solo se puede cancelar una venta sin devoluciones previas.',
+      );
+    }
+    return _recordReturn(
+      saleId: saleId,
+      quantitiesBySaleItemId: {
+        for (final item in sale.items)
+          if (item.id != null) item.id!: item.quantity,
+      },
+      reason: reason,
+      cancellation: true,
+    );
+  }
+
+  Future<int> _recordReturn({
+    required int saleId,
+    required Map<int, int> quantitiesBySaleItemId,
+    required String reason,
+    required bool cancellation,
+  }) async {
+    final normalizedReason = reason.trim();
+    if (normalizedReason.isEmpty) {
+      throw ArgumentError('El motivo es obligatorio.');
+    }
+    if (quantitiesBySaleItemId.isEmpty ||
+        quantitiesBySaleItemId.values.any((quantity) => quantity <= 0)) {
+      throw ArgumentError('Selecciona cantidades válidas para devolver.');
+    }
+
+    final db = await _db.database;
+    final refundCents = await db.transaction((txn) async {
+      final saleRows = await txn.query(
+        'sales',
+        where: 'id = ?',
+        whereArgs: [saleId],
+        limit: 1,
+      );
+      if (saleRows.isEmpty) throw StateError('La venta ya no existe.');
+      final sale = Sale.fromMap(saleRows.first);
+      if (sale.status == SaleStatus.cancelled ||
+          sale.status == SaleStatus.returned) {
+        throw StateError('La venta ya fue devuelta o cancelada.');
+      }
+      if (cancellation && sale.status != SaleStatus.completed) {
+        throw StateError(
+          'Solo se puede cancelar una venta sin devoluciones previas.',
+        );
+      }
+
+      final openSessions = await txn.query(
+        'cash_sessions',
+        columns: ['id'],
+        where: 'closed_at IS NULL',
+        orderBy: 'id DESC',
+        limit: 1,
+      );
+      if (openSessions.isEmpty) {
+        throw StateError('Abre un turno de caja para registrar el reembolso.');
+      }
+      final sessionId = openSessions.first['id'] as int;
+      final currentBalance = await _db.readCashBalance(txn);
+      final saleItems = await txn.query(
+        'sale_items',
+        where: 'sale_id = ?',
+        whereArgs: [saleId],
+      );
+      final itemsById = {for (final item in saleItems) item['id'] as int: item};
+
+      var totalRefund = 0;
+      final refundByItem = <int, int>{};
+      final taxRefundByItem = <int, int>{};
+      for (final entry in quantitiesBySaleItemId.entries) {
+        final item = itemsById[entry.key];
+        if (item == null) {
+          throw StateError('Uno de los artículos no pertenece a esta venta.');
+        }
+        final soldQuantity = item['quantity'] as int;
+        final returnedQuantity = item['returned_quantity'] as int? ?? 0;
+        if (entry.value > soldQuantity - returnedQuantity) {
+          throw StateError('La cantidad supera las unidades aún no devueltas.');
+        }
+        final lineTotal =
+            item['total_cents'] as int? ??
+            (item['price_cents'] as int) * soldQuantity;
+        final lineTax = item['tax_cents'] as int? ?? 0;
+        final returnedAfter = returnedQuantity + entry.value;
+        final previousRefund = lineTotal * returnedQuantity ~/ soldQuantity;
+        final refundThroughThisReturn =
+            lineTotal * returnedAfter ~/ soldQuantity;
+        final itemRefund = refundThroughThisReturn - previousRefund;
+        final previousTax = lineTax * returnedQuantity ~/ soldQuantity;
+        final taxThroughThisReturn = lineTax * returnedAfter ~/ soldQuantity;
+        final itemTaxRefund = taxThroughThisReturn - previousTax;
+        refundByItem[entry.key] = itemRefund;
+        taxRefundByItem[entry.key] = itemTaxRefund;
+        totalRefund += itemRefund;
+      }
+      if (totalRefund > currentBalance) {
+        throw StateError(
+          'No hay efectivo suficiente en caja para reembolsar '
+          '${formatCents(totalRefund)}.',
+        );
+      }
+
+      final now = DateTime.now();
+      final returnId = await txn.insert('sale_returns', {
+        'sale_id': saleId,
+        'created_at': now.toIso8601String(),
+        'reason': normalizedReason,
+        'refund_cents': totalRefund,
+        'is_cancellation': cancellation ? 1 : 0,
+        'session_id': sessionId,
+      });
+
+      for (final entry in quantitiesBySaleItemId.entries) {
+        final item = itemsById[entry.key]!;
+        final productId = item['product_id'] as int?;
+        var stockAfter = 0;
+        if (productId != null) {
+          await txn.rawUpdate(
+            'UPDATE products SET stock = stock + ? WHERE id = ?',
+            [entry.value, productId],
+          );
+          final productRows = await txn.query(
+            'products',
+            columns: ['stock'],
+            where: 'id = ?',
+            whereArgs: [productId],
+            limit: 1,
+          );
+          if (productRows.isNotEmpty) {
+            stockAfter = productRows.first['stock'] as int;
+          }
+        }
+        await txn.rawUpdate(
+          'UPDATE sale_items SET returned_quantity = returned_quantity + ? '
+          'WHERE id = ? AND quantity - returned_quantity >= ?',
+          [entry.value, entry.key, entry.value],
+        );
+        await txn.insert('sale_return_items', {
+          'return_id': returnId,
+          'sale_item_id': entry.key,
+          'product_id': productId,
+          'product_name': item['name'],
+          'quantity': entry.value,
+          'unit_price_cents': item['price_cents'],
+          'tax_cents': taxRefundByItem[entry.key],
+          'refund_cents': refundByItem[entry.key],
+        });
+        await txn.insert('inventory_movements', {
+          'created_at': now.toIso8601String(),
+          'kind': InventoryMovementKind.returnItem.name,
+          'product_id': productId,
+          'product_name': item['name'],
+          'barcode': item['barcode'] ?? '',
+          'quantity_delta': entry.value,
+          'stock_after': stockAfter,
+          'reason': normalizedReason,
+          'reference': 'Devolución #$returnId, venta #$saleId',
+        });
+      }
+
+      final remainingRows = await txn.rawQuery(
+        'SELECT SUM(quantity - returned_quantity) AS remaining '
+        'FROM sale_items WHERE sale_id = ?',
+        [saleId],
+      );
+      final remaining = remainingRows.first['remaining'] as int? ?? 0;
+      final status = cancellation
+          ? SaleStatus.cancelled
+          : remaining == 0
+          ? SaleStatus.returned
+          : SaleStatus.partialReturn;
+      await txn.update(
+        'sales',
+        {
+          'status': status.name,
+          if (cancellation) 'cancellation_reason': normalizedReason,
+          'refunded_cents': sale.refundedCents + totalRefund,
+        },
+        where: 'id = ?',
+        whereArgs: [saleId],
+      );
+
+      final balanceAfter = currentBalance - totalRefund;
+      final cashMovement = CashTransaction(
+        createdAt: now,
+        kind: CashKind.devolucion,
+        amountCents: totalRefund,
+        balanceAfterCents: balanceAfter,
+        note:
+            '${cancellation ? 'Cancelación' : 'Devolución'} venta #$saleId: '
+            '$normalizedReason',
+      );
+      await txn.insert('cash_transactions', {
+        ...cashMovement.toMap(),
+        'session_id': sessionId,
+      });
+      await txn.insert('meta', {
+        'key': 'cash_balance',
+        'value': '$balanceAfter',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+      return totalRefund;
+    });
+    _db.notifyDataChanged();
+    return refundCents;
+  }
+}
+
+class InventoryRepository {
+  InventoryRepository(this._db);
+  final AppDatabase _db;
+
+  Future<List<Supplier>> getSuppliers({bool activeOnly = true}) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'suppliers',
+      where: activeOnly ? 'active = 1' : null,
+      orderBy: 'name COLLATE NOCASE',
+    );
+    return rows.map(Supplier.fromMap).toList();
+  }
+
+  Future<int> addSupplier({
+    required String name,
+    String? contact,
+    String? phone,
+    String? email,
+  }) async {
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty) {
+      throw ArgumentError('El nombre es obligatorio.');
+    }
+    final db = await _db.database;
+    final id = await db.insert('suppliers', {
+      'name': normalizedName,
+      'contact': _normalize(contact),
+      'phone': _normalize(phone),
+      'email': _normalize(email),
+      'active': 1,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    _db.notifyDataChanged();
+    return id;
+  }
+
+  Future<void> setSupplierActive(int supplierId, bool active) async {
+    final db = await _db.database;
+    await db.update(
+      'suppliers',
+      {'active': active ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [supplierId],
+    );
+    _db.notifyDataChanged();
+  }
+
+  Future<List<InventoryMovement>> getMovements({int limit = 200}) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'inventory_movements',
+      orderBy: 'created_at DESC, id DESC',
+      limit: limit,
+    );
+    return rows.map(InventoryMovement.fromMap).toList();
+  }
+
+  Future<void> receivePurchase({
+    required int productId,
+    required int supplierId,
+    required int quantity,
+    required int unitCostCents,
+    required String reason,
+  }) async {
+    if (quantity <= 0) {
+      throw ArgumentError('La cantidad debe ser mayor a cero.');
+    }
+    if (unitCostCents < 0) {
+      throw ArgumentError('El costo no puede ser negativo.');
+    }
+    final normalizedReason = reason.trim();
+    if (normalizedReason.isEmpty) {
+      throw ArgumentError('El motivo es obligatorio.');
+    }
+
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      final productRows = await txn.query(
+        'products',
+        where: 'id = ?',
+        whereArgs: [productId],
+        limit: 1,
+      );
+      if (productRows.isEmpty) {
+        throw StateError('El producto ya no existe.');
+      }
+      final supplierRows = await txn.query(
+        'suppliers',
+        where: 'id = ? AND active = 1',
+        whereArgs: [supplierId],
+        limit: 1,
+      );
+      if (supplierRows.isEmpty) {
+        throw StateError('Selecciona un proveedor activo.');
+      }
+
+      final product = productRows.first;
+      final supplier = Supplier.fromMap(supplierRows.first);
+      final stockAfter = (product['stock'] as int) + quantity;
+      await txn.update(
+        'products',
+        {'stock': stockAfter},
+        where: 'id = ?',
+        whereArgs: [productId],
+      );
+      await txn.insert('inventory_movements', {
+        'created_at': DateTime.now().toIso8601String(),
+        'kind': InventoryMovementKind.purchase.name,
+        'product_id': productId,
+        'product_name': product['name'],
+        'barcode': product['barcode'],
+        'quantity_delta': quantity,
+        'stock_after': stockAfter,
+        'reason': normalizedReason,
+        'supplier_id': supplierId,
+        'supplier_name': supplier.name,
+        'unit_cost_cents': unitCostCents,
+      });
+    });
+    _db.notifyDataChanged();
+  }
+
+  Future<void> adjustStock({
+    required int productId,
+    required int countedStock,
+    required String reason,
+  }) async {
+    if (countedStock < 0) {
+      throw ArgumentError('La existencia contada no puede ser negativa.');
+    }
+    final normalizedReason = reason.trim();
+    if (normalizedReason.isEmpty) {
+      throw ArgumentError('El motivo es obligatorio.');
+    }
+
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'products',
+        where: 'id = ?',
+        whereArgs: [productId],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        throw StateError('El producto ya no existe.');
+      }
+      final product = rows.first;
+      final currentStock = product['stock'] as int;
+      final difference = countedStock - currentStock;
+      if (difference == 0) {
+        throw StateError('El conteo coincide; no hay ajuste que registrar.');
+      }
+
+      await txn.update(
+        'products',
+        {'stock': countedStock},
+        where: 'id = ?',
+        whereArgs: [productId],
+      );
+      await txn.insert('inventory_movements', {
+        'created_at': DateTime.now().toIso8601String(),
+        'kind': InventoryMovementKind.adjustment.name,
+        'product_id': productId,
+        'product_name': product['name'],
+        'barcode': product['barcode'],
+        'quantity_delta': difference,
+        'stock_after': countedStock,
+        'reason': normalizedReason,
+      });
+    });
+    _db.notifyDataChanged();
+  }
+
+  static String? _normalize(String? value) {
+    final normalized = value?.trim();
+    return normalized == null || normalized.isEmpty ? null : normalized;
+  }
+}
+
+class BusinessSettingsRepository {
+  BusinessSettingsRepository(this._db);
+  final AppDatabase _db;
+
+  Future<BusinessSettings> getSettings() async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'meta',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['business_settings'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return const BusinessSettings();
+    try {
+      final decoded = jsonDecode(rows.first['value'] as String);
+      if (decoded is Map<String, dynamic>) {
+        return BusinessSettings.fromMap(decoded);
+      }
+    } on FormatException {
+      return const BusinessSettings();
+    }
+    return const BusinessSettings();
+  }
+
+  Future<void> save(BusinessSettings settings) async {
+    if (settings.businessName.trim().isEmpty) {
+      throw ArgumentError('El nombre del comercio es obligatorio.');
+    }
+    if (settings.taxRateBasisPoints < 0 ||
+        settings.taxRateBasisPoints > 10000) {
+      throw ArgumentError('La tasa debe estar entre 0% y 100%.');
+    }
+    final db = await _db.database;
+    await db.insert('meta', {
+      'key': 'business_settings',
+      'value': jsonEncode(settings.toMap()),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    _db.notifyDataChanged();
+  }
+}
+
+class CashRepository {
+  CashRepository(this._db);
+  final AppDatabase _db;
+
+  Future<int> getBalance() => _db.readCashBalance();
+
+  AppDataChanges get changes => _db.dataChanges;
+
+  Future<List<CashTransaction>> getTransactions() async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'cash_transactions',
+      orderBy: 'created_at DESC, id DESC',
+    );
+    return rows.map(CashTransaction.fromMap).toList();
+  }
+
+  Future<CashSession?> getActiveSession() async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'cash_sessions',
+      where: 'closed_at IS NULL',
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : CashSession.fromMap(rows.first);
+  }
+
+  Future<List<CashSession>> getSessions() async {
+    final db = await _db.database;
+    final rows = await db.query('cash_sessions', orderBy: 'id DESC');
+    return rows.map(CashSession.fromMap).toList();
+  }
+
+  Future<CashSession> closeRegister(int countedCents) async {
+    if (countedCents < 0) {
+      throw ArgumentError.value(
+        countedCents,
+        'countedCents',
+        'El efectivo contado no puede ser negativo.',
+      );
+    }
+    final db = await _db.database;
+    final session = await db.transaction((txn) async {
+      final rows = await txn.query(
+        'cash_sessions',
+        where: 'closed_at IS NULL',
+        orderBy: 'id DESC',
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        throw StateError('No hay un turno abierto para cerrar.');
+      }
+
+      final active = CashSession.fromMap(rows.first);
+      final expectedCents = await _db.readCashBalance(txn);
+      final differenceCents = countedCents - expectedCents;
+      final closedAt = DateTime.now();
+      await txn.update(
+        'cash_sessions',
+        {
+          'closed_at': closedAt.toIso8601String(),
+          'expected_cents': expectedCents,
+          'counted_cents': countedCents,
+          'difference_cents': differenceCents,
+        },
+        where: 'id = ?',
+        whereArgs: [active.id],
+      );
+
+      final closeTransaction = CashTransaction(
+        createdAt: closedAt,
+        kind: CashKind.cierre,
+        amountCents: expectedCents,
+        balanceAfterCents: 0,
+        note: 'Contado: $countedCents; diferencia: $differenceCents',
+      );
+      await txn.insert('cash_transactions', {
+        ...closeTransaction.toMap(),
+        'session_id': active.id,
+      });
+      await txn.insert('meta', {
+        'key': 'cash_balance',
+        'value': '0',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+      return CashSession(
+        id: active.id,
+        openedAt: active.openedAt,
+        openingCents: active.openingCents,
+        closedAt: closedAt,
+        expectedCents: expectedCents,
+        countedCents: countedCents,
+        differenceCents: differenceCents,
+      );
+    });
+    _db.notifyDataChanged();
+    return session;
+  }
+
+  /// Aplica un movimiento al cajón y guarda el nuevo saldo.
+  Future<CashTransaction> add({
+    required CashKind kind,
+    required int amountCents,
+    String? note,
+  }) async {
+    if (amountCents < 0) {
+      throw ArgumentError.value(amountCents, 'amountCents', 'Monto no válido.');
+    }
+    if (kind == CashKind.apertura) return _openRegister(amountCents);
+    if (kind == CashKind.cierre) {
+      throw ArgumentError('El cierre debe registrarse con closeRegister.');
+    }
+    final db = await _db.database;
+    final transaction = await db.transaction((txn) async {
+      final current = await _db.readCashBalance(txn);
+      final sessions = await txn.query(
+        'cash_sessions',
+        columns: ['id'],
+        where: 'closed_at IS NULL',
+        orderBy: 'id DESC',
+        limit: 1,
+      );
+      if (sessions.isEmpty) {
+        throw StateError(
+          'Abre un turno de caja antes de registrar movimientos.',
+        );
+      }
+      final sessionId = sessions.first['id'] as int;
+      if (kind == CashKind.retiro && amountCents > current) {
+        throw StateError(
+          'El retiro de $amountCents excede el saldo disponible de $current.',
+        );
+      }
+      final balanceAfter = switch (kind) {
+        CashKind.apertura => amountCents,
+        CashKind.retiro => current - amountCents,
+        CashKind.ingreso || CashKind.venta => current + amountCents,
+        CashKind.cierre || CashKind.devolucion => throw ArgumentError(
+          'Este movimiento debe registrarse con su operación correspondiente.',
+        ),
+      };
+
+      final tx = CashTransaction(
+        createdAt: DateTime.now(),
+        kind: kind,
+        amountCents: amountCents,
+        balanceAfterCents: balanceAfter,
+        note: note,
+      );
+      await txn.insert('cash_transactions', {
+        ...tx.toMap(),
+        'session_id': sessionId,
+      });
+      await txn.insert('meta', {
+        'key': 'cash_balance',
+        'value': '$balanceAfter',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return tx;
+    });
+    _db.notifyDataChanged();
+    return transaction;
+  }
+
+  Future<CashTransaction> _openRegister(int amountCents) async {
+    final db = await _db.database;
+    final transaction = await db.transaction((txn) async {
+      final sessions = await txn.query(
+        'cash_sessions',
+        columns: ['id'],
+        where: 'closed_at IS NULL',
+        orderBy: 'id DESC',
+        limit: 1,
+      );
+      if (sessions.isNotEmpty) {
+        throw StateError('Cierra el turno actual antes de abrir otro.');
+      }
+      final current = await _db.readCashBalance(txn);
+      if (current != 0) {
+        throw StateError(
+          'Hay un saldo sin turno abierto. No se puede reemplazar automáticamente.',
+        );
+      }
+
+      final openedAt = DateTime.now();
+      final sessionId = await txn.insert('cash_sessions', {
+        'opened_at': openedAt.toIso8601String(),
+        'opening_cents': amountCents,
+      });
+      final movement = CashTransaction(
+        createdAt: openedAt,
+        kind: CashKind.apertura,
+        amountCents: amountCents,
+        balanceAfterCents: amountCents,
+      );
+      await txn.insert('cash_transactions', {
+        ...movement.toMap(),
+        'session_id': sessionId,
+      });
+      await txn.insert('meta', {
+        'key': 'cash_balance',
+        'value': '$amountCents',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return movement;
+    });
+    _db.notifyDataChanged();
+    return transaction;
+  }
+}
