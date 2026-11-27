@@ -648,6 +648,40 @@ class BusinessSettingsRepository {
   }
 }
 
+/// Auditoría de las aperturas del cajón de dinero ("No venta").
+class CashDrawerRepository {
+  CashDrawerRepository(this._db);
+  final AppDatabase _db;
+
+  /// Guarda un intento de apertura (exitoso o fallido).
+  Future<void> log({
+    required String username,
+    required CashDrawerMethod method,
+    required bool success,
+    String? detail,
+  }) async {
+    final db = await _db.database;
+    await db.insert('drawer_events', {
+      'created_at': DateTime.now().toIso8601String(),
+      'username': username,
+      'method': method.name,
+      'success': success ? 1 : 0,
+      'detail': detail,
+    });
+    _db.notifyDataChanged();
+  }
+
+  Future<List<DrawerEvent>> recent({int limit = 20}) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'drawer_events',
+      orderBy: 'id DESC',
+      limit: limit,
+    );
+    return rows.map(DrawerEvent.fromMap).toList();
+  }
+}
+
 class CashRepository {
   CashRepository(this._db);
   final AppDatabase _db;
@@ -864,7 +898,7 @@ class UserRepository {
 
   /// Valida las credenciales y devuelve el usuario activo, o `null`.
   Future<AppUser?> authenticate(String username, String password) async {
-    final normalized = username.trim().toLowerCase();
+    final normalized = _normalizeUsername(username);
     if (normalized.isEmpty || password.isEmpty) return null;
     final db = await _db.database;
     final rows = await db.query(
@@ -877,4 +911,143 @@ class UserRepository {
     if (rows.first['password_hash'] != hashPassword(password)) return null;
     return AppUser.fromMap(rows.first);
   }
+
+  /// Usuario por nombre de usuario (sin importar su estado), o `null`.
+  Future<AppUser?> byUsername(String username) async {
+    final normalized = _normalizeUsername(username);
+    if (normalized.isEmpty) return null;
+    final db = await _db.database;
+    final rows = await db.query(
+      'users',
+      where: 'username = ?',
+      whereArgs: [normalized],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : AppUser.fromMap(rows.first);
+  }
+
+  /// Lista de usuarios ordenada: administradores primero y por nombre.
+  Future<List<AppUser>> getAll() async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'users',
+      orderBy: "role = 'admin' DESC, full_name COLLATE NOCASE",
+    );
+    return rows.map(AppUser.fromMap).toList();
+  }
+
+  /// Crea un usuario nuevo y devuelve su id.
+  Future<int> create({
+    required String fullName,
+    required String username,
+    required String password,
+    required UserRole role,
+    bool active = true,
+  }) async {
+    final name = fullName.trim();
+    final normalized = _normalizeUsername(username);
+    if (name.isEmpty) throw ArgumentError('El nombre es obligatorio.');
+    if (normalized.isEmpty) throw ArgumentError('El usuario es obligatorio.');
+    if (password.isEmpty) throw ArgumentError('La contraseña es obligatoria.');
+
+    final db = await _db.database;
+    final existing = await db.query(
+      'users',
+      columns: ['id'],
+      where: 'username = ?',
+      whereArgs: [normalized],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      throw StateError('Ya existe un usuario con ese nombre.');
+    }
+    final id = await db.insert('users', {
+      'username': normalized,
+      'password_hash': hashPassword(password),
+      'full_name': name,
+      'role': role.name,
+      'active': active ? 1 : 0,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    _db.notifyDataChanged();
+    return id;
+  }
+
+  /// Actualiza nombre, rol, estado y, si se indica, la contraseña.
+  ///
+  /// Impide dejar al sistema sin ningún administrador activo.
+  Future<void> update(
+    int id, {
+    String? fullName,
+    UserRole? role,
+    bool? active,
+    String? password,
+  }) async {
+    final name = fullName?.trim();
+    if (fullName != null && (name == null || name.isEmpty)) {
+      throw ArgumentError('El nombre es obligatorio.');
+    }
+    if (password != null && password.isEmpty) {
+      throw ArgumentError('La contraseña no puede quedar vacía.');
+    }
+
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      if (role != null || active == false) {
+        await _ensureActiveAdminRemains(txn, id, role: role, active: active);
+      }
+      final values = <String, Object?>{};
+      if (name != null) values['full_name'] = name;
+      if (role != null) values['role'] = role.name;
+      if (active != null) values['active'] = active ? 1 : 0;
+      if (password != null && password.isNotEmpty) {
+        values['password_hash'] = hashPassword(password);
+      }
+      if (values.isEmpty) return;
+      await txn.update('users', values, where: 'id = ?', whereArgs: [id]);
+    });
+    _db.notifyDataChanged();
+  }
+
+  /// Activa o desactiva a un usuario.
+  Future<void> setActive(int id, bool active) =>
+      update(id, active: active);
+
+  /// Lanza un error si la operación dejaría al sistema sin administrador activo.
+  Future<void> _ensureActiveAdminRemains(
+    DatabaseExecutor txn,
+    int id, {
+    required UserRole? role,
+    required bool? active,
+  }) async {
+    final rows = await txn.query(
+      'users',
+      columns: ['role', 'active'],
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) throw StateError('El usuario ya no existe.');
+    final isAdmin = rows.first['role'] == UserRole.admin.name;
+    final isActive = (rows.first['active'] as int? ?? 1) == 1;
+    if (!isAdmin || !isActive) return;
+
+    final staysAdmin = (role ?? UserRole.admin) == UserRole.admin;
+    final staysActive = active ?? true;
+    if (staysAdmin && staysActive) return;
+
+    final others = await txn.rawQuery(
+      "SELECT COUNT(*) AS total FROM users "
+      "WHERE id != ? AND role = 'admin' AND active = 1",
+      [id],
+    );
+    if ((others.first['total'] as int? ?? 0) == 0) {
+      throw StateError(
+        'Debe quedar al menos un administrador activo en el sistema.',
+      );
+    }
+  }
+
+  static String _normalizeUsername(String username) =>
+      username.trim().toLowerCase();
 }

@@ -5,9 +5,12 @@ import 'package:provider/provider.dart';
 
 import '../core/money.dart';
 import '../repositories.dart';
+import '../state/business_settings_controller.dart';
 import '../state/cash_controller.dart';
+import '../state/session_controller.dart';
 import 'app_theme.dart';
 import 'home_shell.dart';
+import 'setup_wizard_screen.dart';
 import 'widgets.dart';
 
 /// Decide si la aplicación muestra el arranque de turno o el sistema.
@@ -24,6 +27,14 @@ class _AppEntryState extends State<AppEntry> {
   @override
   Widget build(BuildContext context) {
     if (_started) return const HomeShell();
+
+    final settings = context.watch<BusinessSettingsController>();
+    if (settings.loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    // Primera ejecución: se pide configurar el negocio antes de iniciar sesión.
+    if (!settings.isConfigured) return const SetupWizardScreen();
+
     return StartupScreen(onStarted: () => setState(() => _started = true));
   }
 }
@@ -83,6 +94,9 @@ class _StartupScreenState extends State<StartupScreen> {
       });
       return;
     }
+
+    // Se guarda el usuario activo para aplicar permisos (p. ej. abrir cajón).
+    context.read<SessionController>().signIn(user);
 
     // Si ya existe un turno abierto no se pide el fondo inicial.
     final cash = context.read<CashController>();

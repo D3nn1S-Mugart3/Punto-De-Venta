@@ -61,12 +61,32 @@ class _ProductsScreenState extends State<ProductsScreen> {
   bool _loading = true;
   int _reloadGeneration = 0;
 
+  /// Clave en la tabla `meta` donde se recuerda la vista del catálogo.
+  static const _catalogViewKey = 'products_catalog_view';
+
   @override
   void initState() {
     super.initState();
     _database = context.read<AppDatabase>();
     _database.dataChanges.addListener(_onDataChanged);
+    unawaited(_loadCatalogView());
     _reload();
+  }
+
+  /// Recupera la vista de catálogo guardada (lista o cuadrícula).
+  Future<void> _loadCatalogView() async {
+    final stored = await _database.readMeta(_catalogViewKey);
+    if (!mounted || stored == null) return;
+    if (stored == ProductCatalogView.grid.name) {
+      setState(() => _catalogView = ProductCatalogView.grid);
+    }
+  }
+
+  /// Cambia la vista del catálogo y la deja guardada para la próxima sesión.
+  void _setCatalogView(ProductCatalogView view) {
+    if (view == _catalogView) return;
+    setState(() => _catalogView = view);
+    unawaited(_database.writeMeta(_catalogViewKey, view.name));
   }
 
   void _onDataChanged() => unawaited(_reload());
@@ -314,7 +334,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               selected: {_catalogView},
               showSelectedIcon: false,
               onSelectionChanged: (selection) =>
-                  setState(() => _catalogView = selection.first),
+                  _setCatalogView(selection.first),
             ),
           ],
         ),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -33,7 +34,7 @@ class AppDataChanges extends ChangeNotifier {
 
 /// Acceso centralizado a SQLite (FFI para escritorio).
 class AppDatabase {
-  static const schemaVersion = 6;
+  static const schemaVersion = 8;
 
   /// Credenciales del usuario administrador creado en la primera ejecución.
   static const defaultAdminUsername = 'admin';
@@ -173,6 +174,47 @@ class AppDatabase {
       await _createUsersTable(db);
       await _seedDefaultUser(db);
     }
+    if (oldVersion < 7) {
+      await _addColumnIfMissing(
+        db,
+        'users',
+        'role',
+        "TEXT NOT NULL DEFAULT 'admin'",
+      );
+      // Las instalaciones que ya habían guardado la configuración del comercio
+      // se consideran configuradas; el asistente solo aplica a primeros usos.
+      await _markConfiguredIfBusinessSettingsExist(db);
+    }
+    if (oldVersion < 8) {
+      await _createDrawerEventsTable(db);
+    }
+  }
+
+  /// Marca `isConfigured` en la configuración guardada, si ya existía.
+  Future<void> _markConfiguredIfBusinessSettingsExist(
+    DatabaseExecutor db,
+  ) async {
+    final rows = await db.query(
+      'meta',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['business_settings'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    try {
+      final decoded = jsonDecode(rows.first['value'] as String);
+      if (decoded is! Map<String, dynamic>) return;
+      decoded['isConfigured'] = true;
+      await db.update(
+        'meta',
+        {'value': jsonEncode(decoded)},
+        where: 'key = ?',
+        whereArgs: ['business_settings'],
+      );
+    } on FormatException {
+      // Si el JSON está dañado se deja que la app lo regenere.
+    }
   }
 
   Future<void> _addColumnIfMissing(
@@ -280,8 +322,23 @@ class AppDatabase {
     await _createUsersTable(db);
     await _seedDefaultUser(db);
 
+    await _createDrawerEventsTable(db);
+
     // Saldo inicial del cajón en $0.00.
     await db.insert('meta', {'key': 'cash_balance', 'value': '0'});
+  }
+
+  Future<void> _createDrawerEventsTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS drawer_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        username TEXT NOT NULL,
+        method TEXT NOT NULL,
+        success INTEGER NOT NULL DEFAULT 1,
+        detail TEXT
+      )
+    ''');
   }
 
   Future<void> _createUsersTable(DatabaseExecutor db) async {
@@ -291,6 +348,7 @@ class AppDatabase {
         username TEXT NOT NULL UNIQUE,
         password_hash TEXT NOT NULL,
         full_name TEXT,
+        role TEXT NOT NULL DEFAULT 'empleado',
         active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL
       )
@@ -305,6 +363,7 @@ class AppDatabase {
       'username': defaultAdminUsername,
       'password_hash': hashPassword(defaultAdminPassword),
       'full_name': 'Administrador',
+      'role': 'admin',
       'active': 1,
       'created_at': DateTime.now().toIso8601String(),
     });
@@ -383,6 +442,29 @@ class AppDatabase {
     );
     if (rows.isEmpty) return 0;
     return int.tryParse(rows.first['value'] as String? ?? '0') ?? 0;
+  }
+
+  /// Lee un valor de la tabla `meta`; devuelve `null` si no existe.
+  Future<String?> readMeta(String key) async {
+    final db = await database;
+    final rows = await db.query(
+      'meta',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String?;
+  }
+
+  /// Guarda un valor en la tabla `meta` sin notificar cambios de datos.
+  Future<void> writeMeta(String key, String value) async {
+    final db = await database;
+    await db.insert('meta', {
+      'key': key,
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// Registra una venta de forma atómica: guarda la venta y sus artículos,

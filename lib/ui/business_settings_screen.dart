@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/money.dart';
+import '../hardware/cash_drawer_service.dart';
 import '../models.dart';
+import '../repositories.dart';
 import '../state/business_settings_controller.dart';
 import 'app_theme.dart';
+import 'users_screen.dart';
 
 class _CurrencyOption {
   const _CurrencyOption({
@@ -72,15 +78,23 @@ class BusinessSettingsScreen extends StatefulWidget {
 class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
+  final _businessType = TextEditingController();
   final _address = TextEditingController();
   final _phone = TextEditingController();
   final _email = TextEditingController();
   final _taxId = TextEditingController();
   final _footer = TextEditingController();
   final _taxRate = TextEditingController();
+  final _drawerPrinterName = TextEditingController();
+  final _drawerPortName = TextEditingController();
 
   _CurrencyOption _currency = _currencies.first;
   TaxMode _taxMode = TaxMode.included;
+  bool _autoOpenRegister = false;
+  CashDrawerMethod _drawerMethod = CashDrawerMethod.none;
+  int _drawerBaudRate = 9600;
+  bool _testingDrawer = false;
+  List<DrawerEvent> _drawerEvents = const [];
   bool _initialized = false;
   bool _saving = false;
   String? _error;
@@ -93,6 +107,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
     if (controller.loading) return;
     final settings = controller.settings;
     _name.text = settings.businessName;
+    _businessType.text = settings.businessType;
     _address.text = settings.address;
     _phone.text = settings.phone;
     _email.text = settings.email;
@@ -100,23 +115,68 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
     _footer.text = settings.ticketFooter;
     _taxRate.text = (settings.taxRateBasisPoints / 100).toStringAsFixed(2);
     _taxMode = settings.taxMode;
+    _autoOpenRegister = settings.autoOpenRegister;
+    _drawerMethod = settings.drawerMethod;
+    _drawerPrinterName.text = settings.drawerPrinterName;
+    _drawerPortName.text = settings.drawerPortName;
+    _drawerBaudRate = settings.drawerBaudRate;
     _currency = _currencies.firstWhere(
       (currency) => currency.code == settings.currencyCode,
       orElse: () => _currencies.first,
     );
     _initialized = true;
+    unawaited(_loadDrawerEvents());
   }
 
   @override
   void dispose() {
     _name.dispose();
+    _businessType.dispose();
     _address.dispose();
     _phone.dispose();
     _email.dispose();
     _taxId.dispose();
     _footer.dispose();
     _taxRate.dispose();
+    _drawerPrinterName.dispose();
+    _drawerPortName.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadDrawerEvents() async {
+    try {
+      final events = await context.read<CashDrawerRepository>().recent(
+        limit: 6,
+      );
+      if (mounted) setState(() => _drawerEvents = events);
+    } catch (_) {
+      // La auditoría es informativa; si falla no se interrumpe la pantalla.
+    }
+  }
+
+  /// Prueba la apertura del cajón con los valores actuales del formulario.
+  Future<void> _testDrawer() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _testingDrawer = true);
+    try {
+      await context.read<CashDrawerService>().open(_previewSettings());
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Se envió la orden de apertura al cajón.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      await _loadDrawerEvents();
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('No se pudo abrir el cajón: $error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _testingDrawer = false);
+    }
   }
 
   Future<void> _save() async {
@@ -135,6 +195,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
       await context.read<BusinessSettingsController>().save(
         BusinessSettings(
           businessName: _name.text.trim(),
+          businessType: _businessType.text.trim(),
           address: _address.text.trim(),
           phone: _phone.text.trim(),
           email: _email.text.trim(),
@@ -146,6 +207,12 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
           decimalDigits: _currency.decimalDigits,
           taxRateBasisPoints: taxRate,
           taxMode: _taxMode,
+          isConfigured: true,
+          autoOpenRegister: _autoOpenRegister,
+          drawerMethod: _drawerMethod,
+          drawerPrinterName: _drawerPrinterName.text.trim(),
+          drawerPortName: _drawerPortName.text.trim(),
+          drawerBaudRate: _drawerBaudRate,
         ),
       );
       if (mounted) {
@@ -166,6 +233,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
       businessName: _name.text.trim().isEmpty
           ? 'Nombre del comercio'
           : _name.text.trim(),
+      businessType: _businessType.text.trim(),
       address: _address.text.trim(),
       phone: _phone.text.trim(),
       email: _email.text.trim(),
@@ -177,6 +245,11 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
       decimalDigits: _currency.decimalDigits,
       taxRateBasisPoints: taxRate,
       taxMode: _taxMode,
+      autoOpenRegister: _autoOpenRegister,
+      drawerMethod: _drawerMethod,
+      drawerPrinterName: _drawerPrinterName.text.trim(),
+      drawerPortName: _drawerPortName.text.trim(),
+      drawerBaudRate: _drawerBaudRate,
     );
   }
 
@@ -219,6 +292,16 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                           value == null || value.trim().isEmpty
                           ? 'El nombre es obligatorio.'
                           : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _businessType,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Giro o tipo de negocio',
+                        hintText: 'Abarrotes, papelería, farmacia…',
+                        prefixIcon: Icon(Icons.category_outlined),
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -340,6 +423,170 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 28),
+                    Text('Caja', style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    SwitchListTile(
+                      value: _autoOpenRegister,
+                      onChanged: _saving
+                          ? null
+                          : (value) =>
+                                setState(() => _autoOpenRegister = value),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Abrir caja automáticamente al cobrar'),
+                      subtitle: const Text(
+                        'Si no hay un turno abierto, la caja se abre sola '
+                        '(con saldo en cero) al cobrar. Desactívalo para abrir '
+                        'la caja manualmente desde la sección Caja.',
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+                    Text('Cajón de dinero', style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Permite abrir el cajón físico para dar cambio sin '
+                      'registrar una venta ("No venta"). Solo los '
+                      'administradores pueden abrirlo desde la pantalla Venta.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<CashDrawerMethod>(
+                      initialValue: _drawerMethod,
+                      decoration: const InputDecoration(
+                        labelText: 'Conexión del cajón',
+                        prefixIcon: Icon(Icons.point_of_sale_outlined),
+                      ),
+                      items: [
+                        for (final method in CashDrawerMethod.values)
+                          DropdownMenuItem(
+                            value: method,
+                            child: Text(method.label),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _drawerMethod = value);
+                        }
+                      },
+                    ),
+                    if (_drawerMethod == CashDrawerMethod.printer) ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _drawerPrinterName,
+                        decoration: const InputDecoration(
+                          labelText: 'Nombre de la impresora',
+                          hintText: 'Ej.: POS-80C (tal como aparece en Windows)',
+                          prefixIcon: Icon(Icons.print_outlined),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ],
+                    if (_drawerMethod == CashDrawerMethod.serial) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          SizedBox(
+                            width: 220,
+                            child: TextFormField(
+                              controller: _drawerPortName,
+                              decoration: const InputDecoration(
+                                labelText: 'Puerto (COM)',
+                                hintText: 'COM3',
+                                prefixIcon: Icon(Icons.cable_outlined),
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 220,
+                            child: DropdownButtonFormField<int>(
+                              initialValue: _drawerBaudRate,
+                              decoration: const InputDecoration(
+                                labelText: 'Velocidad (baudios)',
+                                prefixIcon: Icon(Icons.speed_outlined),
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 9600,
+                                  child: Text('9600'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 19200,
+                                  child: Text('19200'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 38400,
+                                  child: Text('38400'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 115200,
+                                  child: Text('115200'),
+                                ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setState(() => _drawerBaudRate = value);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (_drawerMethod != CashDrawerMethod.none) ...[
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: _testingDrawer ? null : _testDrawer,
+                          icon: _testingDrawer
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.play_circle_outline),
+                          label: const Text('Probar apertura'),
+                        ),
+                      ),
+                    ],
+                    if (_drawerEvents.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Últimas aperturas',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      for (final event in _drawerEvents)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            event.success
+                                ? Icons.check_circle_outline
+                                : Icons.error_outline,
+                            color: event.success
+                                ? AppColors.success
+                                : theme.colorScheme.error,
+                          ),
+                          title: Text(
+                            '${event.username.isEmpty ? '—' : event.username}'
+                            ' · ${DateFormat('dd/MM/yyyy HH:mm').format(event.createdAt)}',
+                          ),
+                          subtitle: Text(
+                            event.success
+                                ? event.method.label
+                                : (event.detail ?? event.method.label),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    const SizedBox(height: 28),
                     Text('Ticket', style: theme.textTheme.titleLarge),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -369,6 +616,32 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                         label: Text(
                           _saving ? 'Guardando…' : 'Guardar configuración',
                         ),
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+                    Text(
+                      'Usuarios y empleados',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Administra quién puede iniciar turno. Asigna el rol de '
+                      'administrador o empleado, y activa o desactiva cuentas.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const UsersScreen(),
+                          ),
+                        ),
+                        icon: const Icon(Icons.manage_accounts_outlined),
+                        label: const Text('Gestionar usuarios'),
                       ),
                     ),
                   ],

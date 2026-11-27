@@ -2,9 +2,29 @@ enum StockStatus { outOfStock, low, available }
 
 enum TaxMode { included, added }
 
+/// Método configurado para abrir físicamente el cajón de dinero ("No venta").
+enum CashDrawerMethod {
+  none,
+  printer,
+  serial;
+
+  String get label => switch (this) {
+    CashDrawerMethod.none => 'Sin cajón de dinero',
+    CashDrawerMethod.printer => 'Impresora térmica (ESC/POS)',
+    CashDrawerMethod.serial => 'Puerto serie / USB (COM)',
+  };
+
+  static CashDrawerMethod fromName(String? name) =>
+      CashDrawerMethod.values.firstWhere(
+        (method) => method.name == name,
+        orElse: () => CashDrawerMethod.none,
+      );
+}
+
 class BusinessSettings {
   const BusinessSettings({
     this.businessName = 'Punto de Venta',
+    this.businessType = '',
     this.address = '',
     this.phone = '',
     this.email = '',
@@ -16,9 +36,18 @@ class BusinessSettings {
     this.decimalDigits = 2,
     this.taxRateBasisPoints = 0,
     this.taxMode = TaxMode.included,
+    this.isConfigured = false,
+    this.autoOpenRegister = false,
+    this.drawerMethod = CashDrawerMethod.none,
+    this.drawerPrinterName = '',
+    this.drawerPortName = 'COM1',
+    this.drawerBaudRate = 9600,
   });
 
   final String businessName;
+
+  /// Giro o tipo de negocio (abarrotes, papelería, farmacia, etc.).
+  final String businessType;
   final String address;
   final String phone;
   final String email;
@@ -31,10 +60,32 @@ class BusinessSettings {
   final int taxRateBasisPoints;
   final TaxMode taxMode;
 
+  /// Verdadero cuando ya se completó la configuración inicial del negocio.
+  final bool isConfigured;
+
+  /// Si es verdadero, al cobrar se abre la caja automáticamente (con saldo en
+  /// cero) cuando no hay un turno abierto.
+  final bool autoOpenRegister;
+
+  /// Cómo se abre el cajón de dinero ("No venta").
+  final CashDrawerMethod drawerMethod;
+
+  /// Nombre exacto de la impresora de Windows que abre el cajón.
+  final String drawerPrinterName;
+
+  /// Puerto serie del cajón, por ejemplo `COM3`.
+  final String drawerPortName;
+
+  /// Velocidad del puerto serie del cajón.
+  final int drawerBaudRate;
+
+  bool get hasCashDrawer => drawerMethod != CashDrawerMethod.none;
+
   double get taxRatePercent => taxRateBasisPoints / 100;
 
   Map<String, Object?> toMap() => {
     'businessName': businessName,
+    'businessType': businessType,
     'address': address,
     'phone': phone,
     'email': email,
@@ -46,11 +97,18 @@ class BusinessSettings {
     'decimalDigits': decimalDigits,
     'taxRateBasisPoints': taxRateBasisPoints,
     'taxMode': taxMode.name,
+    'isConfigured': isConfigured,
+    'autoOpenRegister': autoOpenRegister,
+    'drawerMethod': drawerMethod.name,
+    'drawerPrinterName': drawerPrinterName,
+    'drawerPortName': drawerPortName,
+    'drawerBaudRate': drawerBaudRate,
   };
 
   factory BusinessSettings.fromMap(Map<String, Object?> map) =>
       BusinessSettings(
         businessName: map['businessName'] as String? ?? 'Punto de Venta',
+        businessType: map['businessType'] as String? ?? '',
         address: map['address'] as String? ?? '',
         phone: map['phone'] as String? ?? '',
         email: map['email'] as String? ?? '',
@@ -66,6 +124,12 @@ class BusinessSettings {
           (mode) => mode.name == map['taxMode'],
           orElse: () => TaxMode.included,
         ),
+        isConfigured: map['isConfigured'] as bool? ?? false,
+        autoOpenRegister: map['autoOpenRegister'] as bool? ?? false,
+        drawerMethod: CashDrawerMethod.fromName(map['drawerMethod'] as String?),
+        drawerPrinterName: map['drawerPrinterName'] as String? ?? '',
+        drawerPortName: map['drawerPortName'] as String? ?? 'COM1',
+        drawerBaudRate: map['drawerBaudRate'] as int? ?? 9600,
       );
 }
 
@@ -462,24 +526,45 @@ class CashSession {
   );
 }
 
+/// Rol del usuario dentro del sistema.
+enum UserRole {
+  admin,
+  empleado;
+
+  String get label => switch (this) {
+    UserRole.admin => 'Administrador',
+    UserRole.empleado => 'Empleado',
+  };
+
+  static UserRole fromName(String? name) => UserRole.values.firstWhere(
+    (role) => role.name == name,
+    orElse: () => UserRole.empleado,
+  );
+}
+
 /// Usuario del sistema que inicia turno.
 class AppUser {
   const AppUser({
     required this.id,
     required this.username,
     required this.fullName,
+    this.role = UserRole.empleado,
     this.active = true,
   });
 
   final int id;
   final String username;
   final String fullName;
+  final UserRole role;
   final bool active;
+
+  bool get isAdmin => role == UserRole.admin;
 
   factory AppUser.fromMap(Map<String, Object?> map) => AppUser(
     id: map['id'] as int,
     username: map['username'] as String? ?? '',
     fullName: map['full_name'] as String? ?? '',
+    role: UserRole.fromName(map['role'] as String?),
     active: (map['active'] as int? ?? 1) == 1,
   );
 }
@@ -520,5 +605,35 @@ class CashTransaction {
     amountCents: map['amount_cents'] as int? ?? 0,
     balanceAfterCents: map['balance_after_cents'] as int? ?? 0,
     note: map['note'] as String?,
+  );
+}
+
+/// Registro de auditoría de cada intento de apertura del cajón de dinero.
+class DrawerEvent {
+  const DrawerEvent({
+    required this.id,
+    required this.createdAt,
+    required this.username,
+    required this.method,
+    required this.success,
+    this.detail,
+  });
+
+  final int id;
+  final DateTime createdAt;
+  final String username;
+  final CashDrawerMethod method;
+  final bool success;
+  final String? detail;
+
+  factory DrawerEvent.fromMap(Map<String, Object?> map) => DrawerEvent(
+    id: map['id'] as int? ?? 0,
+    createdAt:
+        DateTime.tryParse(map['created_at'] as String? ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0),
+    username: map['username'] as String? ?? '',
+    method: CashDrawerMethod.fromName(map['method'] as String?),
+    success: (map['success'] as int? ?? 1) == 1,
+    detail: map['detail'] as String?,
   );
 }

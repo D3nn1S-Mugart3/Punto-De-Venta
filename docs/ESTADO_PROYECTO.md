@@ -36,6 +36,12 @@ Actualizado: 27 de noviembre de 2026
 - Fondo inicial de caja: al validar el usuario la aplicación pregunta "¿Efectivo inicial en Caja?" y abre el turno con el monto indicado; si ya existe un turno abierto, se continúa con él sin volver a pedir el fondo.
 - Confirmación al cerrar con turno abierto: al cerrar la ventana con un turno abierto se ofrece **cerrar turno** (pide el efectivo contado y calcula la diferencia antes de salir), **salir sin cerrar turno** o **cancelar**.
 - Barra lateral colapsable: un botón de tres líneas en la parte superior la reduce a solo iconos (el nombre aparece como aviso al pasar el puntero) y la vuelve a expandir; **Ajustes** queda separado al pie de la barra.
+- Configuración inicial del negocio (esquema v7): tabla/modelo con nombre, giro, contacto, identificación fiscal, moneda, impuesto, pie del ticket y bandera `isConfigured`.
+- Asistente de primera ejecución: si el comercio no está configurado se pide configurarlo antes del login; las instalaciones existentes se marcan configuradas automáticamente al migrar.
+- Gestión de usuarios y empleados desde **Ajustes**: alta, edición, activar/desactivar y roles **Administrador**/**Empleado**, con contraseñas hasheadas SHA-256 y la regla de conservar siempre al menos un administrador activo.
+- Documento de roadmap en `docs/ROADMAP_POS.md` con el estado actual y los pendientes (apertura de caja, impresión de ticket y formas de pago avanzadas).
+- Apertura de caja automática al cobrar: si no hay turno abierto, la caja se abre sola (con saldo en cero) al cobrar. Se activa o desactiva desde **Ajustes → Caja** con el interruptor "Abrir caja automáticamente al cobrar".
+- La vista del catálogo (lista o cuadrícula) en **Productos** se recuerda entre sesiones; al cerrar y reabrir la aplicación se conserva la última vista elegida.
 - Validación automatizada más reciente: `flutter analyze` no reporta errores (solo el aviso de deprecación de `package:flutter/material.dart` presente en todo el proyecto) y 34 de 35 tests pasan; el test del buscador de venta falla por una aserción de Flutter sobre `ListTile` ajena a estos cambios.
 
 ## Pendientes para operar con mayor seguridad
@@ -50,7 +56,7 @@ Actualizado: 27 de noviembre de 2026
 ### Prioridad según el negocio
 
 - Agregar categorías y tipos de artículo. Para servicios, como copias o impresiones, se requiere permitir ventas que no descuenten inventario; para productos por peso, cantidades fraccionarias.
-- Incorporar gestión de usuarios y permisos, y sincronización entre equipos, si habrá varios empleados o cajas. Ya existe el acceso básico con un usuario administrador inicial y el arranque de turno; falta administrar usuarios desde la interfaz (alta, cambio de clave, activar/desactivar), asignar roles y sincronizar equipos.
+- Incorporar sincronización entre equipos si habrá varios empleados o cajas. Ya existe el acceso con usuario administrador inicial, el arranque de turno, la administración de usuarios desde **Ajustes** (alta, clave, activar/desactivar y roles **Administrador**/**Empleado**) y la regla de al menos un administrador activo; falta sincronizar equipos y detallar permisos por rol (por ejemplo, restringir acciones sensibles a administradores).
 
 ## Límites actuales del respaldo
 

@@ -7,12 +7,14 @@ import 'package:provider/provider.dart';
 
 import '../core/money.dart';
 import '../core/receipt.dart';
+import '../hardware/cash_drawer_service.dart';
 import '../models.dart';
 import '../repositories.dart';
 import '../scanner/usb_scan_service.dart';
 import '../state/cash_controller.dart';
 import '../state/pos_controller.dart';
 import '../state/business_settings_controller.dart';
+import '../state/session_controller.dart';
 import 'app_theme.dart';
 import 'camera_scanner_screen.dart';
 import 'widgets.dart';
@@ -150,6 +152,28 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _charge() async {
     final pos = context.read<PosController>();
     final messenger = ScaffoldMessenger.of(context);
+    final cash = context.read<CashController>();
+    final settings = context.read<BusinessSettingsController>().settings;
+
+    // Apertura automática de caja al cobrar (configurable en Ajustes).
+    if (cash.activeSession == null && settings.autoOpenRegister) {
+      try {
+        await cash.openRegister(0);
+      } catch (error) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'No se pudo abrir la caja: '
+              '${error.toString().replaceFirst('Bad state: ', '')}',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+      if (!mounted) return;
+    }
+
     final result = await pos.charge();
     if (!mounted || result == null) return;
     _receivedText.clear();
@@ -162,6 +186,130 @@ class _PosScreenState extends State<PosScreen> {
       ),
     );
     _requestScanFocus();
+  }
+
+  /// Abre el turno de caja desde la propia pantalla de venta, sin ir a Caja.
+  Future<void> _openRegister() async {
+    final controller = context.read<CashController>();
+    final messenger = ScaffoldMessenger.of(context);
+    final amountText = TextEditingController();
+    String? error;
+
+    final opened = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            Future<void> submit() async {
+              final cents = pesitosToCents(amountText.text);
+              if (cents == null || cents < 0) {
+                setDialogState(() => error = 'Ingresa un monto válido.');
+                return;
+              }
+              try {
+                await controller.openRegister(cents);
+                if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+              } catch (exception) {
+                setDialogState(() {
+                  error = exception.toString().replaceFirst('Bad state: ', '');
+                });
+              }
+            }
+
+            return AlertDialog(
+              title: const Text('Apertura de caja'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Este será el fondo inicial del nuevo turno.',
+                    style: TextStyle(
+                      color: Theme.of(dialogContext).colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  AmountField(
+                    controller: amountText,
+                    autofocus: true,
+                    label: 'Fondo inicial',
+                    hint: '0.00',
+                    prefix: const Icon(Icons.attach_money),
+                    onEnter: submit,
+                  ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(dialogContext).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(onPressed: submit, child: const Text('Abrir caja')),
+              ],
+            );
+          },
+        );
+      },
+    );
+    amountText.dispose();
+    if (!mounted || opened != true) return;
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Caja abierta.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    _requestScanFocus();
+  }
+
+  /// Abre físicamente el cajón de dinero sin registrar una venta ("No venta").
+  ///
+  /// Solo disponible para administradores; cada intento queda en la auditoría.
+  Future<void> _openCashDrawer() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final settings = context.read<BusinessSettingsController>().settings;
+    final service = context.read<CashDrawerService>();
+    final repository = context.read<CashDrawerRepository>();
+    final username = context.read<SessionController>().username;
+
+    try {
+      await service.open(settings);
+      await repository.log(
+        username: username,
+        method: settings.drawerMethod,
+        success: true,
+      );
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Cajón abierto (No venta).'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      await repository.log(
+        username: username,
+        method: settings.drawerMethod,
+        success: false,
+        detail: error.toString(),
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('No se pudo abrir el cajón: $error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      _requestScanFocus();
+    }
   }
 
   Future<void> _printTicket(
@@ -223,12 +371,15 @@ class _PosScreenState extends State<PosScreen> {
     final pos = context.watch<PosController>();
     final cash = context.watch<CashController>();
     final business = context.watch<BusinessSettingsController>().settings;
+    final isAdmin = context.watch<SessionController>().isAdmin;
 
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.f2): _charge,
         const SingleActivator(LogicalKeyboardKey.f3): _clear,
         const SingleActivator(LogicalKeyboardKey.f4): _openCamara,
+        if (isAdmin)
+          const SingleActivator(LogicalKeyboardKey.f8): _openCashDrawer,
       },
       child: Scaffold(
         backgroundColor: theme.colorScheme.surfaceContainerLowest,
@@ -265,6 +416,7 @@ class _PosScreenState extends State<PosScreen> {
                         pos: pos,
                         hasOpenCashSession: cash.activeSession != null,
                         settings: business,
+                        canOpenDrawer: isAdmin,
                       ),
                     ),
                   ],
@@ -574,6 +726,7 @@ class _PosScreenState extends State<PosScreen> {
     required PosController pos,
     required bool hasOpenCashSession,
     required BusinessSettings settings,
+    required bool canOpenDrawer,
   }) {
     final received = pos.receivedCents;
     final change = pos.changeCents;
@@ -643,12 +796,27 @@ class _PosScreenState extends State<PosScreen> {
             if (!hasOpenCashSession)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Abre un turno en Caja antes de cobrar.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      settings.autoOpenRegister
+                          ? 'La caja se abrirá automáticamente al cobrar.'
+                          : 'Abre un turno en Caja antes de cobrar.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: settings.autoOpenRegister
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: pos.selling ? null : _openRegister,
+                      icon: const Icon(Icons.login),
+                      label: const Text('Abrir caja'),
+                    ),
+                  ],
                 ),
               ),
             FilledButton(
@@ -659,7 +827,11 @@ class _PosScreenState extends State<PosScreen> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              onPressed: pos.canCharge && hasOpenCashSession ? _charge : null,
+              onPressed:
+                  pos.canCharge &&
+                      (hasOpenCashSession || settings.autoOpenRegister)
+                  ? _charge
+                  : null,
               child: const Text('COBRAR  (F2)'),
             ),
             const SizedBox(height: 8),
@@ -674,6 +846,14 @@ class _PosScreenState extends State<PosScreen> {
                 ),
               ],
             ),
+            if (canOpenDrawer) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: pos.selling ? null : _openCashDrawer,
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                label: const Text('Abrir cajón (No venta)  (F8)'),
+              ),
+            ],
           ],
         ),
       ),

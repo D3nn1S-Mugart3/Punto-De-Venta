@@ -5,11 +5,13 @@ import 'package:provider/provider.dart';
 
 import 'core/database.dart';
 import 'core/money.dart';
+import 'hardware/cash_drawer_service.dart';
 import 'repositories.dart';
 import 'scanner/usb_scan_service.dart';
 import 'state/business_settings_controller.dart';
 import 'state/cash_controller.dart';
 import 'state/pos_controller.dart';
+import 'state/session_controller.dart';
 import 'ui/app_theme.dart';
 import 'ui/startup_screen.dart';
 import 'ui/widgets.dart';
@@ -32,6 +34,9 @@ class _PuntoVentaAppState extends State<PuntoVentaApp> {
       BusinessSettingsRepository(_db);
   late final CashRepository _cashRepository = CashRepository(_db);
   late final UserRepository _userRepository = UserRepository(_db);
+  late final CashDrawerRepository _cashDrawerRepository = CashDrawerRepository(
+    _db,
+  );
 
   late final AppLifecycleListener _lifecycleListener;
   bool _handlingExit = false;
@@ -164,7 +169,10 @@ class _PuntoVentaAppState extends State<PuntoVentaApp> {
         Provider.value(value: _businessSettingsRepository),
         Provider.value(value: _cashRepository),
         Provider.value(value: _userRepository),
+        Provider.value(value: _cashDrawerRepository),
+        Provider.value(value: const CashDrawerService()),
         Provider.value(value: usbScan),
+        ChangeNotifierProvider(create: (_) => SessionController()),
         ChangeNotifierProvider(
           create: (_) => CashController(repository: _cashRepository)..refresh(),
         ),

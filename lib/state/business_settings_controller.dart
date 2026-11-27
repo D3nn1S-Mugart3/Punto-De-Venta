@@ -15,6 +15,9 @@ class BusinessSettingsController extends ChangeNotifier {
   BusinessSettings get settings => _settings;
   bool get loading => _loading;
 
+  /// Verdadero cuando ya se completó la configuración inicial del negocio.
+  bool get isConfigured => _settings.isConfigured;
+
   Future<void> load() async {
     _loading = true;
     notifyListeners();
