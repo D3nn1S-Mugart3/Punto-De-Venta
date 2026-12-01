@@ -34,7 +34,7 @@ class AppDataChanges extends ChangeNotifier {
 
 /// Acceso centralizado a SQLite (FFI para escritorio).
 class AppDatabase {
-  static const schemaVersion = 8;
+  static const schemaVersion = 9;
 
   /// Credenciales del usuario administrador creado en la primera ejecución.
   static const defaultAdminUsername = 'admin';
@@ -188,6 +188,58 @@ class AppDatabase {
     if (oldVersion < 8) {
       await _createDrawerEventsTable(db);
     }
+    if (oldVersion < 9) {
+      await _addColumnIfMissing(
+        db,
+        'products',
+        'cost_cents',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'products',
+        'profit_percent',
+        'INTEGER NOT NULL DEFAULT 20',
+      );
+      await _addColumnIfMissing(
+        db,
+        'products',
+        'min_stock',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'products',
+        'uses_inventory',
+        'INTEGER NOT NULL DEFAULT 1',
+      );
+      await _addColumnIfMissing(
+        db,
+        'products',
+        'sells_by_weight',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(db, 'products', 'department_id', 'INTEGER');
+      await _addColumnIfMissing(
+        db,
+        'products',
+        'wholesale_price_cents',
+        'INTEGER',
+      );
+      await _addColumnIfMissing(
+        db,
+        'products',
+        'wholesale_min_quantity',
+        'INTEGER',
+      );
+      await _addColumnIfMissing(
+        db,
+        'sale_items',
+        'unit_cost_cents',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _createDepartmentsTable(db);
+    }
   }
 
   /// Marca `isConfigured` en la configuración guardada, si ya existía.
@@ -249,6 +301,14 @@ class AppDatabase {
         stock INTEGER NOT NULL DEFAULT 0,
         active INTEGER NOT NULL DEFAULT 1,
         image_path TEXT,
+        cost_cents INTEGER NOT NULL DEFAULT 0,
+        profit_percent INTEGER NOT NULL DEFAULT 20,
+        min_stock INTEGER NOT NULL DEFAULT 0,
+        uses_inventory INTEGER NOT NULL DEFAULT 1,
+        sells_by_weight INTEGER NOT NULL DEFAULT 0,
+        department_id INTEGER,
+        wholesale_price_cents INTEGER,
+        wholesale_min_quantity INTEGER,
         created_at TEXT NOT NULL
       )
     ''');
@@ -278,6 +338,7 @@ class AppDatabase {
         price_cents INTEGER NOT NULL,
         quantity INTEGER NOT NULL,
         returned_quantity INTEGER NOT NULL DEFAULT 0,
+        unit_cost_cents INTEGER NOT NULL DEFAULT 0,
         subtotal_cents INTEGER NOT NULL DEFAULT 0,
         tax_cents INTEGER NOT NULL DEFAULT 0,
         total_cents INTEGER NOT NULL DEFAULT 0,
@@ -317,6 +378,7 @@ class AppDatabase {
     ''');
 
     await _createAuditTables(db);
+    await _createDepartmentsTable(db);
 
     // Usuario administrador por defecto (admin / 12345).
     await _createUsersTable(db);
@@ -337,6 +399,17 @@ class AppDatabase {
         method TEXT NOT NULL,
         success INTEGER NOT NULL DEFAULT 1,
         detail TEXT
+      )
+    ''');
+  }
+
+  Future<void> _createDepartmentsTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS departments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT
       )
     ''');
   }
@@ -473,6 +546,7 @@ class AppDatabase {
     required List<CartItem> items,
     required int paidCents,
     List<SaleLineAmounts>? lineAmounts,
+    bool enforceStockLimit = true,
   }) async {
     final db = await database;
     if (lineAmounts != null && lineAmounts.length != items.length) {
@@ -483,9 +557,9 @@ class AppDatabase {
         [
           for (final item in items)
             SaleLineAmounts(
-              subtotalCents: item.lineTotalCents,
+              subtotalCents: Pricing.lineTotalCents(item.product, item.quantity),
               taxCents: 0,
-              totalCents: item.lineTotalCents,
+              totalCents: Pricing.lineTotalCents(item.product, item.quantity),
             ),
         ];
     if (amounts.any(
@@ -541,15 +615,25 @@ class AppDatabase {
         if (item.quantity < 1) {
           throw StateError('El artículo ${item.product.name} no es válido.');
         }
-        // Las líneas "Varios" (sin producto de catálogo) se guardan en la venta
-        // pero no descuentan existencias ni generan movimiento de inventario.
+        // Las líneas "Varios" (sin producto de catálogo) y los productos que no
+        // usan inventario se guardan en la venta pero no descuentan existencias
+        // ni generan movimiento de inventario.
         final productId = item.product.id;
-        if (productId != null) {
-          final updatedRows = await txn.rawUpdate(
-            'UPDATE products SET stock = stock - ? '
-            'WHERE id = ? AND stock >= ?',
-            [item.quantity, productId, item.quantity],
-          );
+        final affectsInventory = productId != null && item.product.usesInventory;
+        if (affectsInventory) {
+          // Con "bloqueo estricto" la venta falla si no alcanza la existencia;
+          // si no, se descuenta aunque la existencia quede en negativo (la
+          // pantalla de venta ya avisó al cajero).
+          final updatedRows = enforceStockLimit
+              ? await txn.rawUpdate(
+                  'UPDATE products SET stock = stock - ? '
+                  'WHERE id = ? AND stock >= ?',
+                  [item.quantity, productId, item.quantity],
+                )
+              : await txn.rawUpdate(
+                  'UPDATE products SET stock = stock - ? WHERE id = ?',
+                  [item.quantity, productId],
+                );
           if (updatedRows != 1) {
             final rows = await txn.query(
               'products',
@@ -572,11 +656,12 @@ class AppDatabase {
           'name': item.product.name,
           'price_cents': item.product.priceCents,
           'quantity': item.quantity,
+          'unit_cost_cents': item.product.costCents,
           'subtotal_cents': amount.subtotalCents,
           'tax_cents': amount.taxCents,
           'total_cents': amount.totalCents,
         });
-        if (productId == null) continue;
+        if (!affectsInventory) continue;
         final productRows = await txn.query(
           'products',
           columns: ['stock'],

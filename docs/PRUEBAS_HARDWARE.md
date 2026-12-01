@@ -132,7 +132,129 @@ de fábrica: el escáner "escribe" los dígitos del código y termina con **Ente
 
 ---
 
-## 6. Solución de problemas
+## 6. Verificar la migración del catálogo (paso 1: costos, granel y departamentos)
+
+El paso 1 amplía el modelo de producto y migra la base al esquema v9; todavía no
+cambia pantallas. Para comprobarlo con hardware real:
+
+1. **Con una base existente** (por ejemplo, tu base de trabajo o un respaldo):
+   abre la app normalmente.
+2. **Esperado:** los productos anteriores siguen apareciendo en **Productos** con
+   su precio y existencias; la migración no borra datos. En Venta se cobra igual
+   que antes.
+3. **Artículos "Varios"** (copias, impresiones): al cobrarlos ya **no** se
+   descuenta inventario (igual que antes), y tampoco se registra un movimiento de
+   inventario asociado.
+4. Las etiquetas de costo, ganancia, stock mínimo, "Usa inventario", granel,
+   departamento y mayoreo **aparecerán en el formulario de producto en el paso 2**;
+   por ahora no se editan desde la interfaz.
+
+> La validación principal de este paso es automatizada: `flutter test` debe pasar
+> todas las pruebas (precio/ganancia, mayoreo, descuento de inventario y
+> migración v1→v9).
+
+---
+
+## 7. Probar el formulario de producto (paso 2: costos, granel, departamentos)
+
+En **Productos → Nuevo producto** (o editando uno existente) el diálogo ahora es
+más ancho (~600 px) y con más campos.
+
+1. **Costo, ganancia y precio conectados**
+   - Costo `4.00` + ganancia `50` → precio `6.00` y el texto "Ganas $4.00 por
+     pieza".
+   - Cambia el precio a `8.00` → la ganancia sube a `100`.
+   - Con precio `3.00` y costo `4.00` aparece el aviso rojo "El precio es menor o
+     igual al costo…" y **aun así** se puede guardar.
+
+2. **Usa inventario y stock mínimo**
+   - Desmarca "Usa inventario" → desaparecen "Existencia" y "Stock mínimo".
+   - Marca "Usa inventario" y captura "Existencia inicial" (al crear) y el
+     "Stock mínimo" que alimentará el filtro "Stock bajo".
+
+3. **Se vende (pieza / granel)**
+   - El selector "Se vende" permite elegir **Por pieza** o **A granel**; por
+     ahora la venta captura cantidades enteras en ambos casos (el granel decimal
+     quedó pospuesto).
+
+4. **Departamento y mayoreo**
+   - "Departamento → ＋ Crear departamento…" da de alta uno y lo deja
+     seleccionado.
+   - "Precio de mayoreo (opcional)" guarda precio y cantidad mínima.
+
+5. **Ajustar inventario al editar**
+   - Edita un producto: "Existencia actual" es de solo lectura; usa **Ajustar
+     inventario** (existencia nueva + motivo) y verifica el movimiento en
+     **Inventario → Movimientos**.
+
+6. **Validaciones y teclado**
+   - Código y nombre son obligatorios; precio `0` no guarda.
+   - Código repetido avisa `El código "…" ya lo usa el producto "…".`
+   - **Enter** guarda, **Esc** cancela y el foco inicia en el código al crear.
+
+---
+
+## 8. Probar la lista de Productos (paso 3: ganancia % y filtros)
+
+En **Productos**, tanto en vista de lista como de cuadrícula.
+
+1. **Ganancia % (solo en Productos)**
+   - Cada renglón/tarjeta muestra el nombre, el precio, la existencia y la
+     **ganancia %**. En **Venta** esa información no se muestra.
+
+2. **Stock bajo con el stock mínimo real**
+   - Producto con "Stock mínimo" `3` y existencia `3` → **"Bajo: 3"** (naranja);
+     existencia `4` → **"Stock: 4"** (verde); existencia `0` → **"Agotado"**.
+   - El chip **"Stock bajo"** incluye ese producto; "Agotados" y "Suficiente"
+     agrupan a los demás.
+
+3. **Productos sin inventario**
+   - Con "Usa inventario" desmarcado, el producto aparece como
+     **"Sin inventario"** y **no** cuenta en ningún chip de stock (aunque su
+     existencia sea 0).
+
+4. **Filtro por departamento**
+   - Con departamentos creados aparece el dropdown **Departamento** junto a los
+     chips; elige uno y la lista y los conteos se limitan a él. Combínalo con la
+     búsqueda y con un chip de stock.
+
+---
+
+## 9. Probar la existencia y el aviso en Venta (paso 4)
+
+Con la caja abierta, en la pestaña **Venta**.
+
+1. **Existencia en el autocompletado**
+   - Teclea el prefijo del código de un producto que **usa inventario**: la
+     sugerencia muestra `$X.XX · N disp.` (nunca el costo ni la ganancia).
+   - Un producto **sin inventario** (ej. copias) muestra solo el precio.
+
+2. **Existencia en la línea del ticket**
+   - Junto al "$X c/u" aparece "· N disp.": **gris** normal, **naranja** al
+     quedar en el stock mínimo o por debajo, y **rojo "Solo hay N"** ("Sin
+     existencia" si es 0) cuando pides más de lo disponible.
+
+3. **Aviso sin bloquear (por defecto)**
+   - Con **Ajustes → Inventario → "Bloqueo estricto de existencias"** apagado,
+     agrega más piezas que la existencia: aparece un aviso **naranja** y **sí**
+     se permite continuar; al cobrar, la existencia queda en **negativo**.
+
+4. **Bloqueo estricto (opcional)**
+   - Activa el interruptor y guarda: la cantidad **no** sube más allá de la
+     existencia (aviso **rojo**) y, si intentas cobrar de más, la venta se
+     rechaza y no queda registrada.
+
+5. **Productos sin inventario**
+   - Con "Usa inventario" desmarcado, puedes vender cualquier cantidad aunque la
+     existencia sea 0.
+
+> Validación automatizada: `flutter test test/product_pricing_test.dart` incluye
+> la sobreventa con existencia negativa, el bloqueo estricto y el grupo
+> "Venta: aviso frente a bloqueo de existencias".
+
+---
+
+## 10. Solución de problemas
 
 | Síntoma | Causa probable | Solución |
 | --- | --- | --- |
@@ -159,7 +281,7 @@ de fábrica: el escáner "escribe" los dígitos del código y termina con **Ente
 
 ---
 
-## 7. Checklist final
+## 11. Checklist final
 
 - [ ] Al abrir la app aparece **"Comenzar nuevo turno"** pidiendo usuario.
 - [ ] Se entra con `admin` / `12345` y se registra el **efectivo inicial**.
@@ -175,6 +297,18 @@ de fábrica: el escáner "escribe" los dígitos del código y termina con **Ente
 - [ ] **Cobrar** muestra el cartel de cambio, genera el PDF y suma a "En caja".
 - [ ] **Caja**: apertura da saldo; ingreso/retiro lo modifican.
 - [ ] **Productos**: crear/editar/desactivar/eliminar; el stock baja al vender.
+- [ ] Formulario de producto ancho, con costo/ganancia/precio conectados y "Ganas $X por pieza".
+- [ ] "Usa inventario" oculta existencia/stock mínimo y el producto no descuenta inventario al vender.
+- [ ] Crear departamento desde el formulario y guardar precio de mayoreo/cantidad mínima.
+- [ ] Al editar, **Ajustar inventario** registra el movimiento con su motivo.
+- [ ] El catálogo muestra la **ganancia %** (solo en Productos) y el estado de stock usa el **stock mínimo**.
+- [ ] Los productos **sin inventario** no cuentan en los chips "Agotados"/"Stock bajo"/"Suficiente".
+- [ ] El **filtro por departamento** acota la lista y los conteos.
+- [ ] En **Venta**, el autocompletado muestra "· N disp." (sin costo ni ganancia).
+- [ ] La línea del ticket colorea la existencia (gris/naranja/rojo "Solo hay N").
+- [ ] Sin bloqueo estricto, vender de más **avisa** (naranja) y deja la existencia en negativo.
+- [ ] Con "Bloqueo estricto de existencias" activado, no se puede vender de más.
+- [ ] Los productos **sin inventario** nunca se limitan por existencia.
 - [ ] **Historial** muestra la venta y reimprime el ticket.
 - [ ] **Cámara**: la vista previa se abre y lee un código correctamente.
 - [ ] La app queda instalada junto con su carpeta `data`.

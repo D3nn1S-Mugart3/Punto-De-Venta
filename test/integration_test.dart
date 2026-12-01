@@ -681,12 +681,35 @@ void main() {
         'PRAGMA table_info(products)',
       );
       expect(cols.map((c) => c['name']), contains('image_path'));
+      // Columnas nuevas del esquema v9 disponibles tras migrar.
+      expect(
+        cols.map((c) => c['name']),
+        containsAll([
+          'cost_cents',
+          'profit_percent',
+          'min_stock',
+          'uses_inventory',
+          'sells_by_weight',
+          'department_id',
+          'wholesale_price_cents',
+          'wholesale_min_quantity',
+        ]),
+      );
+      final departments = await (await db.database).rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'departments'",
+      );
+      expect(departments, hasLength(1));
 
       final repo = ProductRepository(db);
       final seeded = await repo.byBarcode('MIG1');
       expect(seeded, isNotNull);
       expect(seeded!.name, 'Producto viejo');
       expect(seeded.priceCents, 2500);
+      // Defaults aplicados a productos preexistentes.
+      expect(seeded.costCents, 0);
+      expect(seeded.profitPercent, 20);
+      expect(seeded.usesInventory, isTrue);
+      expect(seeded.sellsByWeight, isFalse);
 
       // La columna nueva permite guardar una foto.
       await repo.update(seeded.copyWith(imagePath: 'C:/fotos/mig.jpg'));

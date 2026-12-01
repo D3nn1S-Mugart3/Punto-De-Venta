@@ -1,6 +1,6 @@
 # Estado del proyecto Punto de Venta
 
-Actualizado: 27 de noviembre de 2026
+Actualizado: 2 de diciembre de 2026
 
 ## Funciones realizadas
 
@@ -42,7 +42,34 @@ Actualizado: 27 de noviembre de 2026
 - Documento de roadmap en `docs/ROADMAP_POS.md` con el estado actual y los pendientes (apertura de caja, impresión de ticket y formas de pago avanzadas).
 - Apertura de caja automática al cobrar: si no hay turno abierto, la caja se abre sola (con saldo en cero) al cobrar. Se activa o desactiva desde **Ajustes → Caja** con el interruptor "Abrir caja automáticamente al cobrar".
 - La vista del catálogo (lista o cuadrícula) en **Productos** se recuerda entre sesiones; al cerrar y reabrir la aplicación se conserva la última vista elegida.
-- Validación automatizada más reciente: `flutter analyze` no reporta errores (solo el aviso de deprecación de `package:flutter/material.dart` presente en todo el proyecto) y 34 de 35 tests pasan; el test del buscador de venta falla por una aserción de Flutter sobre `ListTile` ajena a estos cambios.
+- Modelo de producto ampliado (esquema v9): costo de compra (`cost_cents`), porcentaje de ganancia sobre el costo (`profit_percent`, default 20), stock mínimo (`min_stock`), uso de inventario (`uses_inventory`), venta a granel (`sells_by_weight`), departamento (`department_id`) y mayoreo (`wholesale_price_cents`, `wholesale_min_quantity`). Los productos existentes migran con valores por defecto sin perder datos.
+- Tabla `departments` (categorías) con CRUD mínimo (`DepartmentRepository`: alta, renombrar, activar/desactivar, borrar dejando sin departamento a sus productos), creada en el esquema v9.
+- Cálculos de dinero centralizados en la clase pura `Pricing` (en `lib/models.dart`): precio a partir de costo y ganancia, porcentaje de ganancia a partir del precio, utilidad por pieza y aplicación automática del precio de mayoreo según la cantidad. Todo con enteros (centavos), sin `double`.
+- Detalle de venta con costo unitario (`sale_items.unit_cost_cents`): cada venta guarda el costo vigente del producto **al momento de la venta**, para que la utilidad de ventas pasadas no cambie si el costo se edita después.
+- El cobro (`completeSale`) solo descuenta existencias y registra el movimiento de inventario cuando el producto tiene `uses_inventory = true`; los servicios y los artículos "Varios" no afectan el inventario.
+- **Formulario de producto ampliado (paso 2):** el diálogo de alta/edición ahora mide ~600 px de ancho, con costo, "Ganancia sobre costo (%)" y precio de venta conectados entre sí (cambiar el costo o la ganancia recalcula el precio; cambiar el precio recalcula la ganancia; sin bucles gracias a una bandera de sincronización). Bajo el precio se muestra "Ganas $X por pieza" o, si el precio no cubre el costo, un aviso rojo "El precio es menor o igual al costo: pierdes $X por pieza" (no bloquea el guardado).
+- El formulario incluye: casilla "Usa inventario" (al desmarcarla se ocultan la existencia y el stock mínimo y el producto no descuenta ni valida existencias), campo "Stock mínimo", selector "Se vende" (Por pieza / A granel), dropdown "Departamento" con opción "＋ Crear departamento…" que da de alta el departamento al vuelo, sección colapsable "Precio de mayoreo (opcional)" con precio de mayoreo y cantidad mínima, y casilla "Producto activo".
+- Al **editar** un producto, la existencia es de solo lectura y se cambia con el botón **Ajustar inventario**, que pide la existencia nueva y el motivo y lo registra como movimiento en el historial de inventario; al **crear** sí se captura la "Existencia inicial".
+- Validaciones del formulario: código y nombre obligatorios, precio > 0, costo/stock/stock mínimo no negativos, mayoreo > 0 y cantidad mínima > 0; el código duplicado se rechaza indicando el nombre del producto que ya lo usa. Teclado: **Enter** guarda, **Esc** cancela (`CallbackShortcuts`) y el foco inicial va al código al crear.
+- **Lista de Productos con ganancia % y filtros por stock mínimo/departamento (paso 3):** cada renglón (y cada tarjeta de la cuadrícula) muestra nombre, precio, existencia y la **ganancia %** (solo en esta pantalla). El estado de stock ahora se calcula por producto con su **stock mínimo** (`min_stock`): *agotado* = existencia 0, *bajo* = `0 < existencia ≤ stock mínimo`, *suficiente* = por encima del mínimo; y los productos con `usa_inventario = false` aparecen como "Sin inventario" y **quedan fuera** de los filtros y de sus conteos.
+- El catálogo suma un **filtro por departamento** (dropdown "Departamento", se muestra cuando ya hay departamentos) que se combina con el buscador y los chips "Agotados"/"Stock bajo"/"Suficiente"; los conteos de los chips respetan el departamento seleccionado.
+- **Existencia visible en la venta y aviso de sobreventa (paso 4):** el autocompletado de **Venta** ya no muestra el costo ni la ganancia; cada producto que usa inventario aparece con su precio y "**· N disp.**". En cada línea del ticket, junto al "$X c/u", se agrega la existencia disponible con color: **gris** (normal), **naranja** cuando el restante quedaría en el stock mínimo o por debajo, y **rojo "Solo hay N"** (o "Sin existencia") cuando la cantidad pedida supera lo disponible.
+- Al agregar o aumentar un producto cuya cantidad supera la existencia, la venta **avisa sin bloquear** (aviso naranja "Atención: … solo tiene N disponibles y se venderán M") y permite continuar; la existencia puede quedar en negativo. Con el interruptor **"Bloqueo estricto de existencias"** activado en **Ajustes → Inventario** (apagado por defecto), la venta sí impide cobrar más piezas que las disponibles.
+- En el cobro (`completeSale`) el descuento de existencias ocurre solo si el producto tiene `uses_inventory = true`; con bloqueo estricto la venta falla y se revierte si no alcanza la existencia, y sin bloqueo se descuenta igual aunque la existencia quede negativa. El detalle de cada venta sigue guardando el `unit_cost_cents` vigente.
+- Nota de alcance: las cantidades de los productos **a granel** siguen siendo enteras por ahora (se pospuso el granel decimal para evitar una migración amplia del esquema); el selector "Se vende: A granel" ya existe en el producto pero la venta todavía captura piezas enteras.
+- Validación automatizada más reciente: `flutter analyze` no reporta errores (solo el aviso de deprecación de `package:flutter/material.dart` presente en todo el proyecto) y las 57 pruebas pasan (incluye precios/mayoreo/descuento de inventario y el aviso vs. bloqueo de existencias en `test/product_pricing_test.dart`, la migración v1→v9 en `test/integration_test.dart` y los filtros de catálogo en `test/widget_test.dart`).
+
+## Pasos de "costos, granel y departamentos": qué falta
+
+Los pasos 1 (modelo y migración), 2 (formulario de producto), 3 (lista de Productos) y 4 (existencia y aviso de sobreventa en Venta) están terminados. Las siguientes tareas del plan aún **no** están hechas y se abordarán en pasos posteriores:
+
+- **Granel decimal (parte del paso 4, pospuesta):** el selector "Se vende: A granel" ya existe en el producto, pero la venta todavía captura cantidades enteras. Habilitar cantidades fraccionarias requiere cambiar el tipo de `products.stock`, `inventory_movements.quantity_delta` y `sale_items.quantity` (hoy enteros), por lo que se decidió posponerlo.
+- **Costo al resurtir (paso 5):** actualizar el costo del producto ("último costo") con el "Costo de esta compra" al registrar una entrada de inventario.
+
+## Funciones realizadas anteriormente (documentadas tarde)
+
+- Corrección del arnés de pruebas del escáner (`test/scan_bar_typing_test.dart`): se agregó el `Provider` de `SessionController` que faltaba; antes hacía fallar la prueba.
+- Corrección de `ListTile` con `selectedTileColor` sin un ancestro `Material`: se envolvió en `Material(type: MaterialType.transparency)`, lo que resolvió el aviso/fallo de Flutter en las listas con selección.
 
 ## Pendientes para operar con mayor seguridad
 
@@ -50,12 +77,12 @@ Actualizado: 27 de noviembre de 2026
 
 - **Métodos de pago adicionales** y pagos combinados si el negocio los requiere.
 - **Descuentos** por producto o por venta, conservando el detalle en el historial y el ticket.
-- **Reportes** de ventas por fecha y productos más vendidos. Para reportar utilidad hace falta registrar el costo de compra.
+- **Reportes** de ventas por fecha y productos más vendidos. El costo de compra ya se registra por producto y por venta (`unit_cost_cents`), pero todavía faltan los reportes de utilidad y valor del inventario.
 - **Cuentas por pagar a proveedores.** Las entradas guardan proveedor y costo unitario, pero aún no registran pagos, saldo pendiente ni vencimientos.
 
 ### Prioridad según el negocio
 
-- Agregar categorías y tipos de artículo. Para servicios, como copias o impresiones, se requiere permitir ventas que no descuenten inventario; para productos por peso, cantidades fraccionarias.
+- Categorías por **departamento** (paso 1: tabla `departments` con CRUD; paso 2: alta rápida desde el formulario de producto; paso 3: filtro por departamento en la lista de Productos). Las ventas que no descuentan inventario se configuran con "Usa inventario" y la venta ya muestra la existencia y avisa (o bloquea) la sobreventa; queda pendiente habilitar la venta con cantidades fraccionarias (granel decimal).
 - Incorporar sincronización entre equipos si habrá varios empleados o cajas. Ya existe el acceso con usuario administrador inicial, el arranque de turno, la administración de usuarios desde **Ajustes** (alta, clave, activar/desactivar y roles **Administrador**/**Empleado**) y la regla de al menos un administrador activo; falta sincronizar equipos y detallar permisos por rol (por ejemplo, restringir acciones sensibles a administradores).
 
 ## Límites actuales del respaldo

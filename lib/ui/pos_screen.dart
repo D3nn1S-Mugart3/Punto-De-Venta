@@ -87,15 +87,18 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _onEvent(PosEvent event) async {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
-    final isError = event.type == PosEventType.error;
+    final theme = Theme.of(context);
+    final background = switch (event.type) {
+      PosEventType.error => theme.colorScheme.error,
+      PosEventType.warning => AppColors.warning,
+      PosEventType.success || PosEventType.info => theme.colorScheme.inverseSurface,
+    };
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(event.message),
-          backgroundColor: isError
-              ? Theme.of(context).colorScheme.error
-              : Theme.of(context).colorScheme.inverseSurface,
+          backgroundColor: background,
           duration: const Duration(seconds: 2),
           behavior: SnackBarBehavior.floating,
         ),
@@ -748,9 +751,17 @@ class _PosScreenState extends State<PosScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text(
-                      'Código ${product.barcode} · Stock ${product.stock}',
+                      product.usesInventory
+                          ? '${formatCents(product.priceCents)} · '
+                                '${product.stock} disp.'
+                          : formatCents(product.priceCents),
                     ),
-                    trailing: Text(formatCents(product.priceCents)),
+                    trailing: Text(
+                      product.barcode,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
                     onTap: pos.selling
                         ? null
                         : () => _selectBarcodeSuggestion(product),
@@ -870,11 +881,16 @@ class _PosScreenState extends State<PosScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyLarge,
                       ),
-                      Text(
-                        '${formatCents(product.priceCents)} c/u',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                        ),
+                      Row(
+                        children: [
+                          Text(
+                            '${formatCents(product.priceCents)} c/u',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.outline,
+                            ),
+                          ),
+                          _stockInline(theme, product, item.quantity),
+                        ],
                       ),
                     ],
                   ),
@@ -898,6 +914,39 @@ class _PosScreenState extends State<PosScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Existencia disponible junto al precio de la línea, con aviso por color:
+  /// gris si hay de sobra, naranja si la venta dejaría el producto en su stock
+  /// mínimo y rojo ("Solo hay N") cuando la cantidad supera la existencia. No
+  /// se muestra para productos sin inventario (servicios, copias).
+  Widget _stockInline(ThemeData theme, Product product, int quantity) {
+    if (!product.usesInventory) return const SizedBox.shrink();
+    final available = product.stock;
+    final remaining = available - quantity;
+    final oversold = quantity > available;
+    final Color color;
+    final String text;
+    if (oversold) {
+      color = AppColors.danger;
+      text = available > 0 ? 'Solo hay $available' : 'Sin existencia';
+    } else if (remaining <= product.minStock) {
+      color = AppColors.warning;
+      text = '$available disp.';
+    } else {
+      color = theme.colorScheme.outline;
+      text = '$available disp.';
+    }
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Text(
+        '· $text',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: color,
+          fontWeight: oversold ? FontWeight.w700 : null,
         ),
       ),
     );

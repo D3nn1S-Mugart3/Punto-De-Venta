@@ -65,42 +65,67 @@ void main() {
     expect(AppRadii.panel, 8);
   });
 
-  test('el stock distingue agotado, bajo y suficiente', () {
+  test('el stock usa el stock mínimo del producto y omite el sin inventario', () {
     final product = Product(
       id: 1,
       barcode: 'STOCK-1',
       name: 'Producto',
       priceCents: 1000,
+      minStock: 3,
       createdAt: DateTime(2026, 1, 1),
     );
 
     expect(product.copyWith(stock: 0).stockStatus, StockStatus.outOfStock);
     expect(product.copyWith(stock: 1).stockStatus, StockStatus.low);
+    expect(product.copyWith(stock: 3).stockStatus, StockStatus.low);
+    expect(product.copyWith(stock: 4).stockStatus, StockStatus.available);
+    // Sin stock mínimo configurado, cualquier existencia positiva es suficiente.
     expect(
-      product.copyWith(stock: Product.lowStockThreshold).stockStatus,
-      StockStatus.low,
-    );
-    expect(
-      product.copyWith(stock: Product.lowStockThreshold + 1).stockStatus,
+      product.copyWith(minStock: 0, stock: 1).stockStatus,
       StockStatus.available,
     );
+    // Los servicios (sin inventario) no tienen estado de stock.
+    expect(product.copyWith(usesInventory: false).stockStatus, isNull);
   });
 
-  test('el catálogo filtra stock y sin selección devuelve todos', () {
+  test('el catálogo filtra stock, departamento y omite el sin inventario', () {
     final products = [
-      for (final (barcode, stock) in [
-        ('EMPTY', 0),
-        ('LOW-1', 1),
-        ('LOW-5', 5),
-        ('OK', 6),
-      ])
-        Product(
-          barcode: barcode,
-          name: 'Producto $barcode',
-          priceCents: 1000,
-          stock: stock,
-          createdAt: DateTime(2026, 1, 1),
-        ),
+      Product(
+        barcode: 'EMPTY',
+        name: 'Producto agotado',
+        priceCents: 1000,
+        stock: 0,
+        minStock: 2,
+        departmentId: 1,
+        createdAt: DateTime(2026, 1, 1),
+      ),
+      Product(
+        barcode: 'LOW',
+        name: 'Producto bajo',
+        priceCents: 1000,
+        stock: 2,
+        minStock: 2,
+        departmentId: 1,
+        createdAt: DateTime(2026, 1, 1),
+      ),
+      Product(
+        barcode: 'OK',
+        name: 'Producto suficiente',
+        priceCents: 1000,
+        stock: 9,
+        minStock: 2,
+        departmentId: 2,
+        createdAt: DateTime(2026, 1, 1),
+      ),
+      Product(
+        barcode: 'SERVICE',
+        name: 'Servicio sin inventario',
+        priceCents: 500,
+        stock: 0,
+        usesInventory: false,
+        departmentId: 1,
+        createdAt: DateTime(2026, 1, 1),
+      ),
     ];
 
     expect(filterProducts(products), hasLength(4));
@@ -116,7 +141,7 @@ void main() {
         products,
         stockFilter: ProductStockFilter.low,
       ).map((product) => product.barcode),
-      ['LOW-1', 'LOW-5'],
+      ['LOW'],
     );
     expect(
       filterProducts(
@@ -125,14 +150,42 @@ void main() {
       ).map((product) => product.barcode),
       ['OK'],
     );
+    // El producto sin inventario nunca aparece en un filtro de stock.
+    for (final filter in ProductStockFilter.values) {
+      expect(
+        filterProducts(
+          products,
+          stockFilter: filter,
+        ).map((product) => product.barcode),
+        isNot(contains('SERVICE')),
+      );
+    }
+    // Filtro por departamento.
     expect(
       filterProducts(
         products,
-        query: 'low',
-        stockFilter: ProductStockFilter.low,
-      ),
-      hasLength(2),
+        departmentId: 1,
+      ).map((product) => product.barcode),
+      ['EMPTY', 'LOW', 'SERVICE'],
     );
+    expect(
+      filterProducts(
+        products,
+        departmentId: 2,
+      ).map((product) => product.barcode),
+      ['OK'],
+    );
+    // Combinado: departamento + stock.
+    expect(
+      filterProducts(
+        products,
+        departmentId: 1,
+        stockFilter: ProductStockFilter.low,
+      ).map((product) => product.barcode),
+      ['LOW'],
+    );
+    // La búsqueda por texto se mantiene.
+    expect(filterProducts(products, query: 'bajo'), hasLength(1));
   });
 
   group('pesitosToCents', () {

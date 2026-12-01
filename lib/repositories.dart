@@ -155,6 +155,110 @@ class ProductRepository {
   }
 }
 
+/// Catálogo de departamentos (categorías) de productos. CRUD mínimo.
+class DepartmentRepository {
+  DepartmentRepository(this._db);
+  final AppDatabase _db;
+
+  Future<List<Department>> getAll({bool activeOnly = false}) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'departments',
+      where: activeOnly ? 'active = 1' : null,
+      orderBy: 'name COLLATE NOCASE',
+    );
+    return rows.map(Department.fromMap).toList();
+  }
+
+  Future<Department?> byId(int id) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'departments',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : Department.fromMap(rows.first);
+  }
+
+  /// Crea un departamento y devuelve su id. El nombre es obligatorio y único.
+  Future<int> insert(Department department) async {
+    final name = department.name.trim();
+    if (name.isEmpty) {
+      throw ArgumentError('El nombre del departamento es obligatorio.');
+    }
+    final db = await _db.database;
+    final existing = await db.query(
+      'departments',
+      columns: ['id'],
+      where: 'name = ? COLLATE NOCASE',
+      whereArgs: [name],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      throw StateError('Ya existe un departamento con ese nombre.');
+    }
+    final id = await db.insert('departments', {
+      'name': name,
+      'active': department.active ? 1 : 0,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    _db.notifyDataChanged();
+    return id;
+  }
+
+  Future<void> rename(int id, String name) async {
+    final normalized = name.trim();
+    if (normalized.isEmpty) {
+      throw ArgumentError('El nombre del departamento es obligatorio.');
+    }
+    final db = await _db.database;
+    final existing = await db.query(
+      'departments',
+      columns: ['id'],
+      where: 'name = ? COLLATE NOCASE AND id != ?',
+      whereArgs: [normalized, id],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      throw StateError('Ya existe un departamento con ese nombre.');
+    }
+    await db.update(
+      'departments',
+      {'name': normalized},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    _db.notifyDataChanged();
+  }
+
+  Future<void> setActive(int id, bool active) async {
+    final db = await _db.database;
+    await db.update(
+      'departments',
+      {'active': active ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    _db.notifyDataChanged();
+  }
+
+  /// Elimina un departamento y deja sin departamento a sus productos.
+  Future<void> delete(int id) async {
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      await txn.update(
+        'products',
+        {'department_id': null},
+        where: 'department_id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete('departments', where: 'id = ?', whereArgs: [id]);
+    });
+    _db.notifyDataChanged();
+  }
+}
+
 class SaleRepository {
   SaleRepository(this._db);
   final AppDatabase _db;

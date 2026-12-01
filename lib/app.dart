@@ -28,6 +28,9 @@ class _PuntoVentaAppState extends State<PuntoVentaApp> {
 
   late final AppDatabase _db = AppDatabase.instance;
   late final ProductRepository _productRepository = ProductRepository(_db);
+  late final DepartmentRepository _departmentRepository = DepartmentRepository(
+    _db,
+  );
   late final SaleRepository _saleRepository = SaleRepository(_db);
   late final InventoryRepository _inventoryRepository = InventoryRepository(_db);
   late final BusinessSettingsRepository _businessSettingsRepository =
@@ -164,6 +167,7 @@ class _PuntoVentaAppState extends State<PuntoVentaApp> {
       providers: [
         Provider.value(value: _db),
         Provider.value(value: _productRepository),
+        Provider.value(value: _departmentRepository),
         Provider.value(value: _saleRepository),
         Provider.value(value: _inventoryRepository),
         Provider.value(value: _businessSettingsRepository),

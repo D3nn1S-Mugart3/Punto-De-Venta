@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/money.dart';
@@ -22,6 +23,7 @@ List<Product> filterProducts(
   Iterable<Product> products, {
   String query = '',
   ProductStockFilter? stockFilter,
+  int? departmentId,
 }) {
   final normalizedQuery = query.trim().toLowerCase();
   return products.where((product) {
@@ -29,15 +31,18 @@ List<Product> filterProducts(
         normalizedQuery.isEmpty ||
         product.name.toLowerCase().contains(normalizedQuery) ||
         product.barcode.toLowerCase().contains(normalizedQuery);
+    final matchesDepartment =
+        departmentId == null || product.departmentId == departmentId;
+    // Los productos sin inventario tienen `stockStatus` nulo y quedan fuera de
+    // cualquier filtro de stock (agotados / bajo / suficiente).
+    final status = product.stockStatus;
     final matchesStock = switch (stockFilter) {
       null => true,
-      ProductStockFilter.outOfStock =>
-        product.stockStatus == StockStatus.outOfStock,
-      ProductStockFilter.low => product.stockStatus == StockStatus.low,
-      ProductStockFilter.sufficient =>
-        product.stockStatus == StockStatus.available,
+      ProductStockFilter.outOfStock => status == StockStatus.outOfStock,
+      ProductStockFilter.low => status == StockStatus.low,
+      ProductStockFilter.sufficient => status == StockStatus.available,
     };
-    return matchesQuery && matchesStock;
+    return matchesQuery && matchesDepartment && matchesStock;
   }).toList();
 }
 
@@ -53,10 +58,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
   final TextEditingController _search = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   late final AppDatabase _database;
+  late final DepartmentRepository? _departmentRepository;
   List<Product> _products = [];
   List<Product> _allProducts = [];
+  List<Department> _departments = const [];
   String _query = '';
   ProductStockFilter? _stockFilter;
+  int? _departmentFilter;
   ProductCatalogView _catalogView = ProductCatalogView.list;
   bool _loading = true;
   int _reloadGeneration = 0;
@@ -68,9 +76,20 @@ class _ProductsScreenState extends State<ProductsScreen> {
   void initState() {
     super.initState();
     _database = context.read<AppDatabase>();
+    _departmentRepository = context.read<DepartmentRepository?>();
     _database.dataChanges.addListener(_onDataChanged);
     unawaited(_loadCatalogView());
+    unawaited(_loadDepartments());
     _reload();
+  }
+
+  /// Carga los departamentos para el filtro; `null` sin provider (pruebas).
+  Future<void> _loadDepartments() async {
+    final repository = _departmentRepository;
+    if (repository == null) return;
+    final departments = await repository.getAll();
+    if (!mounted) return;
+    setState(() => _departments = departments);
   }
 
   /// Recupera la vista de catálogo guardada (lista o cuadrícula).
@@ -89,7 +108,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
     unawaited(_database.writeMeta(_catalogViewKey, view.name));
   }
 
-  void _onDataChanged() => unawaited(_reload());
+  void _onDataChanged() {
+    unawaited(_reload());
+    unawaited(_loadDepartments());
+  }
 
   @override
   void dispose() {
@@ -108,6 +130,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       allProducts,
       query: _query,
       stockFilter: _stockFilter,
+      departmentId: _departmentFilter,
     );
     setState(() {
       _allProducts = allProducts;
@@ -253,13 +276,20 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Widget _catalogControls(ThemeData theme) {
-    final outOfStockCount = _allProducts
+    // Los conteos respetan el filtro de departamento; los productos sin
+    // inventario (`stockStatus` nulo) no cuentan en ningún estado.
+    final scope = _departmentFilter == null
+        ? _allProducts
+        : _allProducts
+              .where((product) => product.departmentId == _departmentFilter)
+              .toList();
+    final outOfStockCount = scope
         .where((product) => product.stockStatus == StockStatus.outOfStock)
         .length;
-    final lowCount = _allProducts
+    final lowCount = scope
         .where((product) => product.stockStatus == StockStatus.low)
         .length;
-    final sufficientCount = _allProducts
+    final sufficientCount = scope
         .where((product) => product.stockStatus == StockStatus.available)
         .length;
 
@@ -284,6 +314,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                _departmentFilterControl(theme),
                 _stockFilterChip(
                   theme,
                   filter: ProductStockFilter.outOfStock,
@@ -367,14 +398,64 @@ class _ProductsScreenState extends State<ProductsScreen> {
         color: selected ? color : theme.colorScheme.onSurface,
         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
       ),
-      onSelected: (value) => setState(() {
+      onSelected: (value) {
         _stockFilter = value ? filter : null;
-        _products = filterProducts(
-          _allProducts,
-          query: _query,
-          stockFilter: _stockFilter,
-        );
-      }),
+        _applyFilters();
+      },
+    );
+  }
+
+  /// Vuelve a calcular la lista visible con la búsqueda, el estado de stock y
+  /// el departamento seleccionados.
+  void _applyFilters() {
+    setState(() {
+      _products = filterProducts(
+        _allProducts,
+        query: _query,
+        stockFilter: _stockFilter,
+        departmentId: _departmentFilter,
+      );
+    });
+  }
+
+  /// Filtro por departamento; se oculta si todavía no hay departamentos.
+  Widget _departmentFilterControl(ThemeData theme) {
+    if (_departments.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      width: 220,
+      child: InputDecorator(
+        decoration: const InputDecoration(
+          labelText: 'Departamento',
+          prefixIcon: Icon(Icons.folder_outlined),
+          isDense: true,
+          border: OutlineInputBorder(),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<int?>(
+            value: _departmentFilter,
+            isExpanded: true,
+            isDense: true,
+            items: [
+              const DropdownMenuItem<int?>(
+                value: null,
+                child: Text('Todos los departamentos'),
+              ),
+              for (final department in _departments)
+                DropdownMenuItem<int?>(
+                  value: department.id,
+                  child: Text(
+                    department.name,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (value) {
+              _departmentFilter = value;
+              _applyFilters();
+            },
+          ),
+        ),
+      ),
     );
   }
 
@@ -445,6 +526,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   child: _stockBadge(product),
                 ),
               ),
+              const SizedBox(width: 10),
+              _profitChip(theme, product),
               const SizedBox(width: 10),
               SizedBox(
                 width: 100,
@@ -529,6 +612,22 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _stockBadge(product),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(AppRadii.control),
+                      ),
+                      child: Text(
+                        'Ganancia ${product.profitPercent}%',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                     if (!product.active)
                       Text(
                         'Inactivo',
@@ -578,7 +677,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Widget _stockBadge(Product product) {
-    final (color, label, icon) = switch (product.stockStatus) {
+    final status = product.stockStatus;
+    final (color, label, icon) = switch (status) {
+      null => (
+        Theme.of(context).colorScheme.outline,
+        'Sin inventario',
+        Icons.miscellaneous_services_outlined,
+      ),
       StockStatus.outOfStock => (
         AppColors.danger,
         'Agotado',
@@ -613,6 +718,32 @@ class _ProductsScreenState extends State<ProductsScreen> {
               color: color,
               fontWeight: FontWeight.w600,
               fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Ganancia sobre el costo (%) del producto. Se muestra solo en el catálogo
+  /// (en Venta no se expone esta información).
+  Widget _profitChip(ThemeData theme, Product product) {
+    return SizedBox(
+      width: 72,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            'Ganancia',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.outline,
+            ),
+          ),
+          Text(
+            '${product.profitPercent}%',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
@@ -662,12 +793,29 @@ class ProductEditor extends StatefulWidget {
 class _ProductEditorState extends State<ProductEditor> {
   late final TextEditingController _barcode;
   late final TextEditingController _name;
+  late final TextEditingController _cost;
+  late final TextEditingController _profit;
   late final TextEditingController _price;
   late final TextEditingController _stock;
+  late final TextEditingController _minStock;
+  late final TextEditingController _wholesalePrice;
+  late final TextEditingController _wholesaleMinQuantity;
   late bool _active;
+  late bool _usesInventory;
+  late bool _sellsByWeight;
+  int? _departmentId;
+  List<Department> _departments = const [];
+  int _currentStock = 0;
   String? _imagePath;
   String? _imageSourcePath;
   String? _error;
+
+  /// Bandera que evita bucles de actualización entre los campos de costo,
+  /// ganancia y precio (mientras un campo se recalcula no se dispara otro).
+  bool _syncing = false;
+
+  /// Valor sentinela del dropdown de departamento para "crear uno nuevo".
+  static const int _newDepartmentSentinel = -1;
 
   bool get isEditing => widget.initial != null;
 
@@ -677,12 +825,47 @@ class _ProductEditorState extends State<ProductEditor> {
     final p = widget.initial;
     _barcode = TextEditingController(text: p?.barcode ?? '');
     _name = TextEditingController(text: p?.name ?? '');
-    _price = TextEditingController(
-      text: p == null ? '' : (p.priceCents / 100).toStringAsFixed(2),
+    _cost = TextEditingController(
+      text: p == null || p.costCents == 0 ? '' : _centsToText(p.costCents),
     );
-    _stock = TextEditingController(text: p == null ? '0' : '${p.stock}');
+    _profit = TextEditingController(text: '${p?.profitPercent ?? 20}');
+    _price = TextEditingController(
+      text: p == null ? '' : _centsToText(p.priceCents),
+    );
+    _currentStock = p?.stock ?? 0;
+    _stock = TextEditingController(
+      text: p == null ? '0' : '${p.stock}',
+    );
+    _minStock = TextEditingController(text: '${p?.minStock ?? 0}');
+    _wholesalePrice = TextEditingController(
+      text: p?.wholesalePriceCents == null
+          ? ''
+          : _centsToText(p!.wholesalePriceCents!),
+    );
+    _wholesaleMinQuantity = TextEditingController(
+      text: p?.wholesaleMinQuantity == null ? '' : '${p!.wholesaleMinQuantity}',
+    );
     _active = p?.active ?? true;
+    _usesInventory = p?.usesInventory ?? true;
+    _sellsByWeight = p?.sellsByWeight ?? false;
+    _departmentId = p?.departmentId;
     _imagePath = p?.imagePath;
+    unawaited(_loadDepartments());
+  }
+
+  static String _centsToText(int cents) => (cents / 100).toStringAsFixed(2);
+
+  /// Lee el repositorio de departamentos; `null` en entornos sin provider
+  /// (por ejemplo, pruebas de widget aisladas).
+  DepartmentRepository? get _departmentRepository =>
+      context.read<DepartmentRepository?>();
+
+  Future<void> _loadDepartments() async {
+    final repository = _departmentRepository;
+    if (repository == null) return;
+    final departments = await repository.getAll();
+    if (!mounted) return;
+    setState(() => _departments = departments);
   }
 
   Future<void> _pickPhoto() async {
@@ -774,16 +957,210 @@ class _ProductEditorState extends State<ProductEditor> {
   void dispose() {
     _barcode.dispose();
     _name.dispose();
+    _cost.dispose();
+    _profit.dispose();
     _price.dispose();
     _stock.dispose();
+    _minStock.dispose();
+    _wholesalePrice.dispose();
+    _wholesaleMinQuantity.dispose();
     super.dispose();
+  }
+
+  int get _costCents => pesitosToCents(_cost.text) ?? 0;
+
+  /// Recalcula el precio de venta a partir del costo y el porcentaje de
+  /// ganancia. Solo actualiza el campo de precio (no dispara su `onChanged`).
+  void _recomputePriceFromCost() {
+    if (_syncing) return;
+    final cost = _costCents;
+    final profit = int.tryParse(_profit.text.trim());
+    if (cost <= 0 || profit == null) return;
+    _syncing = true;
+    _price.text = _centsToText(
+      Pricing.priceFromCost(costCents: cost, profitPercent: profit),
+    );
+    _syncing = false;
+  }
+
+  /// Recalcula el porcentaje de ganancia a partir del precio de venta.
+  /// Solo actualiza el campo de ganancia (no dispara su `onChanged`).
+  void _recomputeProfitFromPrice() {
+    if (_syncing) return;
+    final cost = _costCents;
+    final price = pesitosToCents(_price.text);
+    if (cost <= 0 || price == null) return;
+    final profit = Pricing.profitPercentFromPrice(
+      costCents: cost,
+      priceCents: price,
+    );
+    if (profit == null) return;
+    _syncing = true;
+    _profit.text = '$profit';
+    _syncing = false;
+  }
+
+  Future<void> _createDepartment() async {
+    final repository = _departmentRepository;
+    if (repository == null) return;
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Nuevo departamento'),
+        content: SizedBox(
+          width: 380,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Nombre del departamento'),
+            onSubmitted: (value) {
+              final trimmed = value.trim();
+              if (trimmed.isNotEmpty) Navigator.pop(dialogContext, trimmed);
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final trimmed = controller.text.trim();
+              if (trimmed.isEmpty) return;
+              Navigator.pop(dialogContext, trimmed);
+            },
+            child: const Text('Crear'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || !mounted) return;
+    try {
+      final id = await repository.insert(Department(name: name));
+      await _loadDepartments();
+      if (!mounted) return;
+      setState(() => _departmentId = id);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = 'No se pudo crear el departamento: $error');
+      }
+    }
+  }
+
+  /// Ajusta la existencia de un producto existente registrando el movimiento
+  /// en el historial de inventario (la existencia no se edita directo).
+  Future<void> _adjustStock() async {
+    final productId = widget.initial?.id;
+    final repository = context.read<InventoryRepository?>();
+    if (productId == null || repository == null) return;
+    final quantity = TextEditingController(text: '$_currentStock');
+    final reason = TextEditingController();
+    var error = '';
+    try {
+      final newStock = await showDialog<int>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('Ajustar inventario'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: quantity,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Existencia nueva',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: reason,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Motivo del ajuste *',
+                    ),
+                  ),
+                  if (error.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      error,
+                      style: TextStyle(
+                        color: Theme.of(dialogContext).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final parsed = int.tryParse(quantity.text.trim());
+                  if (parsed == null || parsed < 0) {
+                    setDialogState(
+                      () => error = 'Ingresa una existencia válida (0 o más).',
+                    );
+                    return;
+                  }
+                  try {
+                    await repository.adjustStock(
+                      productId: productId,
+                      countedStock: parsed,
+                      reason: reason.text,
+                    );
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext, parsed);
+                    }
+                  } catch (exception) {
+                    setDialogState(() => error = exception.toString());
+                  }
+                },
+                child: const Text('Guardar ajuste'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (newStock != null && mounted) {
+        setState(() {
+          _currentStock = newStock;
+          _stock.text = '$newStock';
+        });
+      }
+    } finally {
+      quantity.dispose();
+      reason.dispose();
+    }
   }
 
   Future<void> _save() async {
     final barcode = _barcode.text.trim();
     final name = _name.text.trim();
     final priceCents = pesitosToCents(_price.text);
-    final stock = int.tryParse(_stock.text.trim()) ?? 0;
+    final costCents = _cost.text.trim().isEmpty
+        ? 0
+        : pesitosToCents(_cost.text);
+    final profitPercent = int.tryParse(_profit.text.trim());
+    final minStock = int.tryParse(_minStock.text.trim()) ?? 0;
+    final stock = isEditing
+        ? _currentStock
+        : (_usesInventory ? (int.tryParse(_stock.text.trim()) ?? 0) : 0);
+    final wholesalePriceCents = _wholesalePrice.text.trim().isEmpty
+        ? null
+        : pesitosToCents(_wholesalePrice.text);
+    final wholesaleMinQuantity = _wholesaleMinQuantity.text.trim().isEmpty
+        ? null
+        : int.tryParse(_wholesaleMinQuantity.text.trim());
 
     setState(() => _error = null);
     if (barcode.isEmpty) {
@@ -794,9 +1171,52 @@ class _ProductEditorState extends State<ProductEditor> {
       setState(() => _error = 'El nombre es obligatorio.');
       return;
     }
-    if (priceCents == null || priceCents < 0) {
-      setState(() => _error = 'Precio no válido.');
+    if (priceCents == null) {
+      setState(() => _error = 'El precio de venta no es válido.');
       return;
+    }
+    if (priceCents <= 0) {
+      setState(() => _error = 'El precio de venta debe ser mayor a 0.');
+      return;
+    }
+    if (costCents == null) {
+      setState(() => _error = 'El costo no es válido.');
+      return;
+    }
+    if (costCents < 0) {
+      setState(() => _error = 'El costo no puede ser negativo.');
+      return;
+    }
+    if (stock < 0) {
+      setState(() => _error = 'La existencia no puede ser negativa.');
+      return;
+    }
+    if (minStock < 0) {
+      setState(() => _error = 'El stock mínimo no puede ser negativo.');
+      return;
+    }
+    if (wholesalePriceCents != null && wholesalePriceCents <= 0) {
+      setState(() => _error = 'El precio de mayoreo debe ser mayor a 0.');
+      return;
+    }
+    if (wholesaleMinQuantity != null && wholesaleMinQuantity <= 0) {
+      setState(
+        () => _error = 'La cantidad mínima de mayoreo debe ser mayor a 0.',
+      );
+      return;
+    }
+
+    final repository = context.read<ProductRepository?>();
+    if (repository != null) {
+      final owner = await repository.byBarcode(barcode);
+      if (!mounted) return;
+      if (owner != null && owner.id != widget.initial?.id) {
+        setState(
+          () => _error =
+              'El código "$barcode" ya lo usa el producto "${owner.name}".',
+        );
+        return;
+      }
     }
 
     var imagePath = _imagePath;
@@ -818,95 +1238,338 @@ class _ProductEditorState extends State<ProductEditor> {
       barcode: barcode,
       name: name,
       priceCents: priceCents,
-      stock: stock < 0 ? 0 : stock,
+      stock: stock,
       active: _active,
       imagePath: imagePath,
+      costCents: costCents,
+      profitPercent: profitPercent ?? widget.initial?.profitPercent ?? 20,
+      minStock: minStock,
+      usesInventory: _usesInventory,
+      sellsByWeight: _sellsByWeight,
+      departmentId: _departmentId,
+      wholesalePriceCents: wholesalePriceCents,
+      wholesaleMinQuantity: wholesaleMinQuantity,
       createdAt: widget.initial?.createdAt ?? DateTime.now(),
     );
     Navigator.pop(context, product);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(isEditing ? 'Editar producto' : 'Nuevo producto'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _barcode,
-              autofocus: true,
-              textInputAction: TextInputAction.next,
-              keyboardType: TextInputType.text,
-              decoration: const InputDecoration(
-                labelText: 'Código de barras',
-                hintText: 'Escanea o teclea el código',
-                prefixIcon: Icon(Icons.qr_code_2),
+  /// Texto bajo el precio: utilidad por pieza o aviso si el precio no cubre el
+  /// costo (no bloquea el guardado).
+  Widget _profitHint(ThemeData theme) {
+    final cost = _costCents;
+    final price = pesitosToCents(_price.text) ?? 0;
+    if (cost <= 0 || price <= 0) return const SizedBox.shrink();
+    final profit = Pricing.unitProfitCents(costCents: cost, priceCents: price);
+    if (price <= cost) {
+      return Text(
+        'El precio es menor o igual al costo: pierdes '
+        '${formatCents(-profit)} por pieza.',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.error,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+    }
+    return Text(
+      'Ganas ${formatCents(profit)} por pieza',
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: theme.colorScheme.outline,
+      ),
+    );
+  }
+
+  Widget _wholesaleSection(ThemeData theme) {
+    return Theme(
+      data: theme.copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(top: 8),
+        initiallyExpanded: widget.initial?.wholesalePriceCents != null,
+        title: const Text('Precio de mayoreo (opcional)'),
+        subtitle: const Text(
+          'Se aplica automáticamente al alcanzar la cantidad mínima',
+        ),
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: AmountField(
+                  controller: _wholesalePrice,
+                  label: 'Precio de mayoreo',
+                  prefix: const Icon(Icons.sell_outlined),
+                  onEnter: _save,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _name,
-              decoration: const InputDecoration(
-                labelText: 'Nombre',
-                prefixIcon: Icon(Icons.production_quantity_limits),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: AmountField(
-                    controller: _price,
-                    label: 'Precio',
-                    prefix: const Icon(Icons.attach_money),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _wholesaleMinQuantity,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(
+                    labelText: 'Cantidad mínima',
+                    prefixIcon: Icon(Icons.numbers),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _stock,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Existencia inicial / solo lectura',
-                      prefixIcon: Icon(Icons.inventory_2_outlined),
-                      helperText:
-                          'Los cambios posteriores se registran en Inventario',
-                    ),
-                    readOnly: isEditing,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _photoSection(context),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Producto activo'),
-              subtitle: const Text('Desactívalo para impedir su venta'),
-              value: _active,
-              onChanged: (value) => setState(() => _active = value),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  onSubmitted: (_) => _save(),
                 ),
               ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _departmentField() {
+    return InputDecorator(
+      decoration: const InputDecoration(
+        labelText: 'Departamento',
+        prefixIcon: Icon(Icons.folder_outlined),
+        filled: true,
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<int?>(
+          value: _departmentId,
+          isExpanded: true,
+          isDense: true,
+          items: [
+            const DropdownMenuItem<int?>(
+              value: null,
+              child: Text('Sin departamento'),
+            ),
+            for (final department in _departments)
+              DropdownMenuItem<int?>(
+                value: department.id,
+                child: Text(department.name, overflow: TextOverflow.ellipsis),
+              ),
+            const DropdownMenuItem<int?>(
+              value: _newDepartmentSentinel,
+              child: Text('＋ Crear departamento…'),
+            ),
           ],
+          onChanged: (value) {
+            if (value == _newDepartmentSentinel) {
+              unawaited(_createDepartment());
+              return;
+            }
+            setState(() => _departmentId = value);
+          },
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.pop(context),
+      },
+      child: AlertDialog(
+        title: Text(isEditing ? 'Editar producto' : 'Nuevo producto'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _barcode,
+                  autofocus: !isEditing,
+                  textInputAction: TextInputAction.done,
+                  keyboardType: TextInputType.text,
+                  decoration: const InputDecoration(
+                    labelText: 'Código de barras',
+                    hintText: 'Escanea o teclea el código',
+                    prefixIcon: Icon(Icons.qr_code_2),
+                  ),
+                  onSubmitted: (_) => _save(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _name,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre',
+                    prefixIcon: Icon(Icons.production_quantity_limits),
+                  ),
+                  onSubmitted: (_) => _save(),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: AmountField(
+                        controller: _cost,
+                        label: 'Costo',
+                        prefix: const Icon(Icons.shopping_cart_outlined),
+                        onEnter: _save,
+                        onChanged: (_) =>
+                            setState(_recomputePriceFromCost),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: _profit,
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.done,
+                        decoration: const InputDecoration(
+                          labelText: 'Ganancia sobre costo (%)',
+                          prefixIcon: Icon(Icons.trending_up),
+                        ),
+                        onChanged: (_) =>
+                            setState(_recomputePriceFromCost),
+                        onSubmitted: (_) => _save(),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                AmountField(
+                  controller: _price,
+                  label: 'Precio de venta',
+                  prefix: const Icon(Icons.attach_money),
+                  onEnter: _save,
+                  onChanged: (_) => setState(_recomputeProfitFromPrice),
+                ),
+                const SizedBox(height: 6),
+                _profitHint(theme),
+                const SizedBox(height: 4),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _usesInventory,
+                  onChanged: (value) =>
+                      setState(() => _usesInventory = value ?? true),
+                  title: const Text('Usa inventario'),
+                  subtitle: const Text(
+                    'Desmárcalo para servicios (copias, impresiones): '
+                    'no descuenta ni valida existencias.',
+                  ),
+                ),
+                if (_usesInventory) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _stock,
+                          readOnly: isEditing,
+                          keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.done,
+                          decoration: InputDecoration(
+                            labelText: isEditing
+                                ? 'Existencia actual'
+                                : 'Existencia inicial',
+                            prefixIcon: const Icon(
+                              Icons.inventory_2_outlined,
+                            ),
+                            helperText: isEditing
+                                ? 'Ajusta con el botón de la derecha'
+                                : 'Cantidad con la que inicia el producto',
+                            helperMaxLines: 2,
+                          ),
+                          onSubmitted: (_) => _save(),
+                        ),
+                      ),
+                      if (isEditing) ...[
+                        const SizedBox(width: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: OutlinedButton.icon(
+                            onPressed: _adjustStock,
+                            icon: const Icon(Icons.tune, size: 18),
+                            label: const Text('Ajustar inventario'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _minStock,
+                    keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.done,
+                    decoration: const InputDecoration(
+                      labelText: 'Stock mínimo',
+                      prefixIcon: Icon(Icons.production_quantity_limits),
+                      helperText: 'Alimenta el filtro "Stock bajo" del catálogo',
+                      helperMaxLines: 2,
+                    ),
+                    onSubmitted: (_) => _save(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Se vende', style: theme.textTheme.labelLarge),
+                ),
+                const SizedBox(height: 6),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(
+                      value: false,
+                      label: Text('Por pieza'),
+                      icon: Icon(Icons.category_outlined),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      label: Text('A granel'),
+                      icon: Icon(Icons.scale_outlined),
+                    ),
+                  ],
+                  selected: {_sellsByWeight},
+                  onSelectionChanged: (selection) =>
+                      setState(() => _sellsByWeight = selection.first),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'A granel permite vender cantidades con decimales.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _departmentField(),
+                const SizedBox(height: 4),
+                _wholesaleSection(theme),
+                const SizedBox(height: 8),
+                _photoSection(context),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Producto activo'),
+                  subtitle: const Text('Desactívalo para impedir su venta'),
+                  value: _active,
+                  onChanged: (value) => setState(() => _active = value),
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
-        FilledButton(onPressed: _save, child: const Text('Guardar')),
-      ],
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(onPressed: _save, child: const Text('Guardar')),
+        ],
+      ),
     );
   }
 }

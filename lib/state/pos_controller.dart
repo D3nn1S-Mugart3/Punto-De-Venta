@@ -8,7 +8,7 @@ import '../models.dart';
 import '../repositories.dart';
 import 'business_settings_controller.dart';
 
-enum PosEventType { info, error, success }
+enum PosEventType { info, success, warning, error }
 
 class PosEvent {
   const PosEvent(this.type, this.message);
@@ -44,6 +44,10 @@ class PosController extends ChangeNotifier {
   List<CartItem> get items => List.unmodifiable(_items);
   int? get receivedCents => _receivedCents;
   bool get selling => _selling;
+
+  /// Bloqueo estricto de existencias (Ajustes). Si está apagado (por defecto)
+  /// solo se advierte al vender de más y la existencia puede quedar negativa.
+  bool get strictStockBlocking => _settings.strictStockBlocking;
 
   /// Índice de la línea resaltada para los atajos de teclado (↑/↓, ±, Supr).
   int? get selectedIndex => _selectedIndex;
@@ -133,24 +137,30 @@ class PosController extends ChangeNotifier {
     final existing = _items
         .where((item) => item.product.id == product.id)
         .firstOrNull;
+    final desired = (existing?.quantity ?? 0) + quantity;
+
+    if (_wouldOversell(product, desired)) {
+      if (strictStockBlocking) {
+        _stockError(product);
+        return;
+      }
+      _oversellWarning(product, desired);
+    }
 
     if (existing != null) {
-      if (product.stock < existing.quantity + quantity) {
-        _stockError(product);
-        return;
-      }
       existing.quantity += quantity;
     } else {
-      if (product.stock < quantity) {
-        _stockError(product);
-        return;
-      }
       _items.add(CartItem(product: product, quantity: quantity));
     }
 
     _events.add(PosEvent(PosEventType.info, '${product.name} agregado.'));
     notifyListeners();
   }
+
+  /// ¿La cantidad [desired] supera la existencia? Solo aplica a productos que
+  /// usan inventario; los servicios (sin inventario) nunca se limitan.
+  bool _wouldOversell(Product product, int desired) =>
+      product.usesInventory && desired > product.stock;
 
   void _stockError(Product product) {
     _events.add(
@@ -161,11 +171,27 @@ class PosController extends ChangeNotifier {
     );
   }
 
+  /// Aviso (no bloqueante) de que se venderán más piezas que la existencia.
+  void _oversellWarning(Product product, int desired) {
+    _events.add(
+      PosEvent(
+        PosEventType.warning,
+        'Atención: ${product.name} solo tiene ${product.stock} disponibles '
+        'y se venderán $desired.',
+      ),
+    );
+  }
+
   void setQuantity(int index, int quantity) {
     if (index < 0 || index >= _items.length) return;
     final item = _items[index];
     if (quantity < 1) return;
-    if (quantity > item.product.stock) quantity = item.product.stock;
+    if (item.product.usesInventory && strictStockBlocking) {
+      if (quantity > item.product.stock) {
+        _stockError(item.product);
+        return;
+      }
+    }
     if (item.quantity == quantity) return;
     item.quantity = quantity;
     notifyListeners();
@@ -174,11 +200,15 @@ class PosController extends ChangeNotifier {
   void increment(int index) {
     if (index < 0 || index >= _items.length) return;
     final item = _items[index];
-    if (item.product.stock < item.quantity + 1) {
-      _stockError(item.product);
-      return;
+    final desired = item.quantity + 1;
+    if (_wouldOversell(item.product, desired)) {
+      if (strictStockBlocking) {
+        _stockError(item.product);
+        return;
+      }
+      _oversellWarning(item.product, desired);
     }
-    item.quantity += 1;
+    item.quantity = desired;
     notifyListeners();
   }
 
@@ -268,6 +298,7 @@ class PosController extends ChangeNotifier {
       barcode: '',
       name: trimmed,
       priceCents: priceCents,
+      usesInventory: false,
       createdAt: DateTime.now(),
     );
     _items.add(CartItem(product: product, quantity: quantity));
@@ -309,6 +340,7 @@ class PosController extends ChangeNotifier {
         items: List.of(_items),
         paidCents: _receivedCents!,
         lineAmounts: lineAmounts,
+        enforceStockLimit: strictStockBlocking,
       );
       _items.clear();
       _receivedCents = null;

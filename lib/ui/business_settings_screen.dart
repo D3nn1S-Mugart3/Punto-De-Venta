@@ -91,6 +91,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
   _CurrencyOption _currency = _currencies.first;
   TaxMode _taxMode = TaxMode.included;
   bool _autoOpenRegister = false;
+  bool _strictStockBlocking = false;
   CashDrawerMethod _drawerMethod = CashDrawerMethod.none;
   int _drawerBaudRate = 9600;
   bool _testingDrawer = false;
@@ -116,6 +117,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
     _taxRate.text = (settings.taxRateBasisPoints / 100).toStringAsFixed(2);
     _taxMode = settings.taxMode;
     _autoOpenRegister = settings.autoOpenRegister;
+    _strictStockBlocking = settings.strictStockBlocking;
     _drawerMethod = settings.drawerMethod;
     _drawerPrinterName.text = settings.drawerPrinterName;
     _drawerPortName.text = settings.drawerPortName;
@@ -209,6 +211,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
           taxMode: _taxMode,
           isConfigured: true,
           autoOpenRegister: _autoOpenRegister,
+          strictStockBlocking: _strictStockBlocking,
           drawerMethod: _drawerMethod,
           drawerPrinterName: _drawerPrinterName.text.trim(),
           drawerPortName: _drawerPortName.text.trim(),
@@ -246,6 +249,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
       taxRateBasisPoints: taxRate,
       taxMode: _taxMode,
       autoOpenRegister: _autoOpenRegister,
+      strictStockBlocking: _strictStockBlocking,
       drawerMethod: _drawerMethod,
       drawerPrinterName: _drawerPrinterName.text.trim(),
       drawerPortName: _drawerPortName.text.trim(),
@@ -437,6 +441,24 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                         'Si no hay un turno abierto, la caja se abre sola '
                         '(con saldo en cero) al cobrar. Desactívalo para abrir '
                         'la caja manualmente desde la sección Caja.',
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+                    Text('Inventario', style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    SwitchListTile(
+                      value: _strictStockBlocking,
+                      onChanged: _saving
+                          ? null
+                          : (value) =>
+                                setState(() => _strictStockBlocking = value),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Bloqueo estricto de existencias'),
+                      subtitle: const Text(
+                        'Si está activado, la venta no permite vender más '
+                        'piezas que la existencia disponible. Desactivado (por '
+                        'defecto), solo se advierte al cajero y la existencia '
+                        'puede quedar en negativo.',
                       ),
                     ),
                     const SizedBox(height: 28),

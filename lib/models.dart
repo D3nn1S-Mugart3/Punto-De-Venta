@@ -38,6 +38,7 @@ class BusinessSettings {
     this.taxMode = TaxMode.included,
     this.isConfigured = false,
     this.autoOpenRegister = false,
+    this.strictStockBlocking = false,
     this.drawerMethod = CashDrawerMethod.none,
     this.drawerPrinterName = '',
     this.drawerPortName = 'COM1',
@@ -66,6 +67,11 @@ class BusinessSettings {
   /// Si es verdadero, al cobrar se abre la caja automáticamente (con saldo en
   /// cero) cuando no hay un turno abierto.
   final bool autoOpenRegister;
+
+  /// Si es verdadero, la venta impide vender más piezas que la existencia
+  /// disponible de un producto que usa inventario. Cuando es falso (por
+  /// defecto), solo se advierte y la existencia puede quedar en negativo.
+  final bool strictStockBlocking;
 
   /// Cómo se abre el cajón de dinero ("No venta").
   final CashDrawerMethod drawerMethod;
@@ -99,6 +105,7 @@ class BusinessSettings {
     'taxMode': taxMode.name,
     'isConfigured': isConfigured,
     'autoOpenRegister': autoOpenRegister,
+    'strictStockBlocking': strictStockBlocking,
     'drawerMethod': drawerMethod.name,
     'drawerPrinterName': drawerPrinterName,
     'drawerPortName': drawerPortName,
@@ -126,6 +133,7 @@ class BusinessSettings {
         ),
         isConfigured: map['isConfigured'] as bool? ?? false,
         autoOpenRegister: map['autoOpenRegister'] as bool? ?? false,
+        strictStockBlocking: map['strictStockBlocking'] as bool? ?? false,
         drawerMethod: CashDrawerMethod.fromName(map['drawerMethod'] as String?),
         drawerPrinterName: map['drawerPrinterName'] as String? ?? '',
         drawerPortName: map['drawerPortName'] as String? ?? 'COM1',
@@ -148,8 +156,6 @@ class SaleLineAmounts {
 /// Modelo de un producto del catálogo. Los precios se guardan en centavos
 /// (enteros) para evitar errores de punto flotante con dinero.
 class Product {
-  static const lowStockThreshold = 5;
-
   const Product({
     this.id,
     required this.barcode,
@@ -158,6 +164,14 @@ class Product {
     this.stock = 0,
     this.active = true,
     this.imagePath,
+    this.costCents = 0,
+    this.profitPercent = 20,
+    this.minStock = 0,
+    this.usesInventory = true,
+    this.sellsByWeight = false,
+    this.departmentId,
+    this.wholesalePriceCents,
+    this.wholesaleMinQuantity,
     required this.createdAt,
   });
 
@@ -170,15 +184,50 @@ class Product {
 
   /// Ruta absoluta al archivo de imagen del producto (si existe).
   final String? imagePath;
+
+  /// Precio de compra por pieza, en centavos.
+  final int costCents;
+
+  /// Porcentaje de ganancia aplicado sobre el costo.
+  final int profitPercent;
+
+  /// Existencia mínima deseada; alimenta el filtro "Stock bajo".
+  final int minStock;
+
+  /// Si es falso (servicios como copias o impresiones) la venta no descuenta
+  /// ni valida existencias.
+  final bool usesInventory;
+
+  /// Si es verdadero la cantidad se puede vender con decimales (granel).
+  final bool sellsByWeight;
+
+  /// Departamento (categoría) al que pertenece, o `null`.
+  final int? departmentId;
+
+  /// Precio de mayoreo por pieza, en centavos, o `null` si no aplica.
+  final int? wholesalePriceCents;
+
+  /// Cantidad mínima a partir de la cual se aplica el precio de mayoreo.
+  final int? wholesaleMinQuantity;
+
   final DateTime createdAt;
 
   double get price => priceCents / 100;
 
-  StockStatus get stockStatus => switch (stock) {
-    <= 0 => StockStatus.outOfStock,
-    <= lowStockThreshold => StockStatus.low,
-    _ => StockStatus.available,
-  };
+  /// Estado de existencias del producto, o `null` si no usa inventario
+  /// (servicios, copias, impresiones): esos productos no entran en los filtros
+  /// de stock ni en sus conteos.
+  ///
+  /// "Bajo" significa que la existencia ya llegó a su **stock mínimo**
+  /// (`minStock`) sin agotarse: `0 < existencia <= minStock`.
+  StockStatus? get stockStatus {
+    if (!usesInventory) return null;
+    return switch (stock) {
+      <= 0 => StockStatus.outOfStock,
+      _ when stock <= minStock => StockStatus.low,
+      _ => StockStatus.available,
+    };
+  }
 
   Product copyWith({
     String? barcode,
@@ -187,6 +236,14 @@ class Product {
     int? stock,
     bool? active,
     String? imagePath,
+    int? costCents,
+    int? profitPercent,
+    int? minStock,
+    bool? usesInventory,
+    bool? sellsByWeight,
+    int? departmentId,
+    int? wholesalePriceCents,
+    int? wholesaleMinQuantity,
   }) {
     return Product(
       id: id,
@@ -196,6 +253,14 @@ class Product {
       stock: stock ?? this.stock,
       active: active ?? this.active,
       imagePath: imagePath ?? this.imagePath,
+      costCents: costCents ?? this.costCents,
+      profitPercent: profitPercent ?? this.profitPercent,
+      minStock: minStock ?? this.minStock,
+      usesInventory: usesInventory ?? this.usesInventory,
+      sellsByWeight: sellsByWeight ?? this.sellsByWeight,
+      departmentId: departmentId ?? this.departmentId,
+      wholesalePriceCents: wholesalePriceCents ?? this.wholesalePriceCents,
+      wholesaleMinQuantity: wholesaleMinQuantity ?? this.wholesaleMinQuantity,
       createdAt: createdAt,
     );
   }
@@ -208,6 +273,14 @@ class Product {
     'stock': stock,
     'active': active ? 1 : 0,
     'image_path': imagePath,
+    'cost_cents': costCents,
+    'profit_percent': profitPercent,
+    'min_stock': minStock,
+    'uses_inventory': usesInventory ? 1 : 0,
+    'sells_by_weight': sellsByWeight ? 1 : 0,
+    'department_id': departmentId,
+    'wholesale_price_cents': wholesalePriceCents,
+    'wholesale_min_quantity': wholesaleMinQuantity,
     'created_at': createdAt.toIso8601String(),
   };
 
@@ -219,10 +292,92 @@ class Product {
     stock: map['stock'] as int? ?? 0,
     active: (map['active'] as int? ?? 1) == 1,
     imagePath: map['image_path'] as String?,
+    costCents: map['cost_cents'] as int? ?? 0,
+    profitPercent: map['profit_percent'] as int? ?? 20,
+    minStock: map['min_stock'] as int? ?? 0,
+    usesInventory: (map['uses_inventory'] as int? ?? 1) == 1,
+    sellsByWeight: (map['sells_by_weight'] as int? ?? 0) == 1,
+    departmentId: map['department_id'] as int?,
+    wholesalePriceCents: map['wholesale_price_cents'] as int?,
+    wholesaleMinQuantity: map['wholesale_min_quantity'] as int?,
     createdAt:
         DateTime.tryParse(map['created_at'] as String? ?? '') ??
         DateTime.fromMillisecondsSinceEpoch(0),
   );
+}
+
+/// Departamento (categoría) del catálogo de productos.
+class Department {
+  const Department({this.id, required this.name, this.active = true});
+
+  final int? id;
+  final String name;
+  final bool active;
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'name': name,
+    'active': active ? 1 : 0,
+  };
+
+  factory Department.fromMap(Map<String, Object?> map) => Department(
+    id: map['id'] as int?,
+    name: map['name'] as String? ?? '',
+    active: (map['active'] as int? ?? 1) == 1,
+  );
+}
+
+/// Cálculos puros de costo, ganancia, precio de venta y mayoreo. Todo se
+/// resuelve con enteros (centavos) para no depender de `double`.
+abstract final class Pricing {
+  /// Precio de venta a partir del costo y el porcentaje de ganancia sobre el
+  /// costo. Devuelve 0 cuando el costo es 0 (no hay base de cálculo).
+  static int priceFromCost({
+    required int costCents,
+    required int profitPercent,
+  }) {
+    if (costCents <= 0) return 0;
+    return _roundDiv(costCents * (100 + profitPercent), 100);
+  }
+
+  /// Porcentaje de ganancia sobre el costo a partir del precio de venta.
+  /// Devuelve `null` cuando el costo es 0 (no se puede calcular).
+  static int? profitPercentFromPrice({
+    required int costCents,
+    required int priceCents,
+  }) {
+    if (costCents <= 0) return null;
+    return _roundDiv((priceCents - costCents) * 100, costCents);
+  }
+
+  /// Utilidad por pieza, en centavos (precio menos costo).
+  static int unitProfitCents({
+    required int costCents,
+    required int priceCents,
+  }) => priceCents - costCents;
+
+  /// Precio unitario a aplicar según la cantidad: usa el precio de mayoreo
+  /// cuando la cantidad alcanza el mínimo configurado.
+  static int unitPriceCents(Product product, int quantity) {
+    final min = product.wholesaleMinQuantity;
+    final wholesale = product.wholesalePriceCents;
+    if (min != null && wholesale != null && min > 0 && quantity >= min) {
+      return wholesale;
+    }
+    return product.priceCents;
+  }
+
+  /// Importe de una línea (precio unitario aplicable por la cantidad).
+  static int lineTotalCents(Product product, int quantity) =>
+      unitPriceCents(product, quantity) * quantity;
+
+  /// División entera redondeando al más cercano (mitad hacia afuera de cero).
+  static int _roundDiv(int numerator, int denominator) {
+    final negative = numerator < 0;
+    final magnitude = negative ? -numerator : numerator;
+    final quotient = (magnitude + denominator ~/ 2) ~/ denominator;
+    return negative ? -quotient : quotient;
+  }
 }
 
 /// Línea del carrito activo.
@@ -245,6 +400,7 @@ class SaleItem {
     required this.priceCents,
     required this.quantity,
     this.returnedQuantity = 0,
+    this.unitCostCents = 0,
     this.subtotalCents,
     this.taxCents = 0,
     this.totalCents,
@@ -257,6 +413,10 @@ class SaleItem {
   final int priceCents;
   final int quantity;
   final int returnedQuantity;
+
+  /// Costo unitario vigente del producto al momento de la venta. Permite
+  /// reportar utilidad de ventas pasadas sin que cambie si el costo se edita.
+  final int unitCostCents;
   final int? subtotalCents;
   final int taxCents;
   final int? totalCents;
@@ -273,6 +433,7 @@ class SaleItem {
     'name': name,
     'price_cents': priceCents,
     'quantity': quantity,
+    'unit_cost_cents': unitCostCents,
     'subtotal_cents': lineSubtotalCents,
     'tax_cents': taxCents,
     'total_cents': lineTotalCents,
@@ -286,6 +447,7 @@ class SaleItem {
     priceCents: map['price_cents'] as int? ?? 0,
     quantity: map['quantity'] as int? ?? 1,
     returnedQuantity: map['returned_quantity'] as int? ?? 0,
+    unitCostCents: map['unit_cost_cents'] as int? ?? 0,
     subtotalCents: map['subtotal_cents'] as int?,
     taxCents: map['tax_cents'] as int? ?? 0,
     totalCents: map['total_cents'] as int?,
