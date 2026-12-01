@@ -10,6 +10,7 @@ import 'cash_screen.dart';
 import 'history_screen.dart';
 import 'pos_screen.dart';
 import 'products_screen.dart';
+import 'reports_screen.dart';
 
 /// Una sección de la barra lateral.
 class _Destination {
@@ -25,6 +26,7 @@ const _destinations = <_Destination>[
   _Destination(Icons.payments_outlined, Icons.payments, 'Caja'),
   _Destination(Icons.inventory_2_outlined, Icons.inventory_2, 'Productos'),
   _Destination(Icons.receipt_long_outlined, Icons.receipt_long, 'Historial'),
+  _Destination(Icons.insights_outlined, Icons.insights, 'Reportes'),
   _Destination(Icons.backup_outlined, Icons.backup, 'Respaldo'),
 ];
 
@@ -77,6 +79,7 @@ class _HomeShellState extends State<HomeShell> {
                 const CashScreen(),
                 ProductsScreen(key: ValueKey('products_$_screenRevision')),
                 HistoryScreen(key: ValueKey('history_$_screenRevision')),
+                const ReportsScreen(),
                 BackupScreen(onRestored: _refreshAfterRestore),
                 const BusinessSettingsScreen(),
               ],

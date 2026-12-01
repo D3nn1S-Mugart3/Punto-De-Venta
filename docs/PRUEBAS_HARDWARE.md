@@ -297,7 +297,41 @@ Con la caja abierta, en la pestaña **Venta**.
 
 ---
 
-## 11. Solución de problemas
+## 11. Probar el apartado Reportes (auditoría de ganancias)
+
+Necesitas ventas registradas (idealmente con productos que tengan **costo** y, si
+es posible, alguna venta antigua **sin costo** para ver la nota).
+
+1. **Abrir el apartado**
+   - En la barra lateral, entra a **Reportes** (entre Historial y Respaldo).
+
+2. **Selector de periodo y comparación**
+   - Cambia entre **Hoy / Semana / Mes / Año** y observa cómo se recalculan las
+     cards y las gráficas. Arriba se muestra el rango y el periodo "antes".
+   - Elige **Personalizado** y usa **Elegir fechas** para abrir el calendario.
+
+3. **Cards**
+   - **Venta total**, **Utilidad**, **Ventas** y **Ticket promedio** con su
+     variación (`+12%`/`-3%`); sin base previa muestra "sin base previa".
+
+4. **Gráficas**
+   - **Venta vs. utilidad** (pasa el puntero para el tooltip), **Formas de pago**
+     (dona con %), **Hora pico** (24 barras) y los rankings **Más/Menos
+     vendidos** y **Con existencia sin movimiento**.
+
+5. **Reglas contables**
+   - Una venta **cancelada** no aparece; una **devolución** reduce el importe.
+   - Si hay ventas **sin costo**, aparece una **nota** con el importe, y ese
+     monto **no** se suma a la Utilidad.
+
+> Validación automatizada: `flutter test` corre `test/reports_test.dart` (lógica
+> pura de periodos/tendencia/hora pico y las agregaciones de `ReportRepository`:
+> exclusión de canceladas, devoluciones y separación de líneas sin costo).
+> Total de la suite: **82 pruebas**.
+
+---
+
+## 12. Solución de problemas
 
 | Síntoma | Causa probable | Solución |
 | --- | --- | --- |
@@ -324,7 +358,7 @@ Con la caja abierta, en la pestaña **Venta**.
 
 ---
 
-## 12. Checklist final
+## 13. Checklist final
 
 - [ ] Al abrir la app aparece **"Comenzar nuevo turno"** pidiendo usuario.
 - [ ] Se entra con `admin` / `12345` y se registra el **efectivo inicial**.
@@ -357,5 +391,8 @@ Con la caja abierta, en la pestaña **Venta**.
 - [ ] Con "Bloqueo estricto de existencias" activado, no se puede vender de más.
 - [ ] Los productos **sin inventario** nunca se limitan por existencia.
 - [ ] **Historial** muestra la venta y reimprime el ticket.
+- [ ] **Reportes**: el selector Hoy/Semana/Mes/Año/Personalizado recalcula cards y gráficas.
+- [ ] **Reportes**: las cards muestran la comparación contra el periodo anterior.
+- [ ] **Reportes**: con ventas sin costo aparece la nota y ese monto no infla la Utilidad.
 - [ ] **Cámara**: la vista previa se abre y lee un código correctamente.
 - [ ] La app queda instalada junto con su carpeta `data`.

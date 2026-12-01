@@ -40,6 +40,7 @@ class _PuntoVentaAppState extends State<PuntoVentaApp> {
   late final CashDrawerRepository _cashDrawerRepository = CashDrawerRepository(
     _db,
   );
+  late final ReportRepository _reportRepository = ReportRepository(_db);
 
   late final AppLifecycleListener _lifecycleListener;
   bool _handlingExit = false;
@@ -174,6 +175,7 @@ class _PuntoVentaAppState extends State<PuntoVentaApp> {
         Provider.value(value: _cashRepository),
         Provider.value(value: _userRepository),
         Provider.value(value: _cashDrawerRepository),
+        Provider.value(value: _reportRepository),
         Provider.value(value: const CashDrawerService()),
         Provider.value(value: usbScan),
         ChangeNotifierProvider(create: (_) => SessionController()),

@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import 'core/database.dart';
 import 'core/money.dart';
 import 'core/password.dart';
+import 'core/reports.dart';
 import 'models.dart';
 
 class ProductRepository {
@@ -1202,4 +1203,150 @@ class UserRepository {
 
   static String _normalizeUsername(String username) =>
       username.trim().toLowerCase();
+}
+
+/// Consultas agregadas para el apartado de Reportes.
+///
+/// Todas las consultas excluyen las ventas canceladas y restan las
+/// devoluciones (se trabaja con `quantity - returned_quantity`). A propósito
+/// agregan en SQL (`GROUP BY`) para no cargar todas las ventas en memoria.
+class ReportRepository {
+  ReportRepository(this._db);
+  final AppDatabase _db;
+
+  static const _cancelled = 'cancelled';
+
+  /// Expresión reutilizable: importe neto por línea.
+  static const _revenueExpr =
+      'si.price_cents * MAX(si.quantity - si.returned_quantity, 0)';
+
+  /// Expresión reutilizable: costo neto por línea (solo costo conocido).
+  static const _costExpr =
+      'CASE WHEN si.unit_cost_cents > 0 THEN '
+      'si.unit_cost_cents * MAX(si.quantity - si.returned_quantity, 0) '
+      'ELSE 0 END';
+
+  /// Expresión reutilizable: importe de líneas SIN costo registrado.
+  static const _noCostExpr =
+      'CASE WHEN si.unit_cost_cents > 0 THEN 0 ELSE '
+      'si.price_cents * MAX(si.quantity - si.returned_quantity, 0) END';
+
+  /// Ventas netas por hora dentro de [range].
+  Future<List<SalesBucketRow>> salesBuckets(DateRange range) async {
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT substr(s.created_at, 1, 13) AS bucket, '
+      '  SUM(x.revenue) AS revenue, '
+      '  SUM(x.cost) AS cost, '
+      '  SUM(x.nocost) AS nocost, '
+      '  COUNT(*) AS sales_count '
+      'FROM sales s '
+      'JOIN ('
+      '  SELECT si.sale_id AS sale_id, '
+      '    SUM($_revenueExpr) AS revenue, '
+      '    SUM($_costExpr) AS cost, '
+      '    SUM($_noCostExpr) AS nocost '
+      '  FROM sale_items si GROUP BY si.sale_id'
+      ') x ON x.sale_id = s.id '
+      'WHERE s.status != ? AND s.created_at >= ? AND s.created_at < ? '
+      'GROUP BY bucket ORDER BY bucket',
+      [_cancelled, _iso(range.start), _iso(range.end)],
+    );
+    return [
+      for (final row in rows)
+        SalesBucketRow(
+          bucket: _hourFromBucket(row['bucket'] as String),
+          revenueCents: (row['revenue'] as int?) ?? 0,
+          costCents: (row['cost'] as int?) ?? 0,
+          noCostRevenueCents: (row['nocost'] as int?) ?? 0,
+          salesCount: (row['sales_count'] as int?) ?? 0,
+        ),
+    ];
+  }
+
+  /// Importe vendido por forma de pago dentro de [range].
+  Future<List<PaymentTotalRow>> paymentTotals(DateRange range) async {
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT s.payment_method AS method, SUM(x.revenue) AS total '
+      'FROM sales s '
+      'JOIN ('
+      '  SELECT si.sale_id AS sale_id, SUM($_revenueExpr) AS revenue '
+      '  FROM sale_items si GROUP BY si.sale_id'
+      ') x ON x.sale_id = s.id '
+      'WHERE s.status != ? AND s.created_at >= ? AND s.created_at < ? '
+      'GROUP BY s.payment_method ORDER BY total DESC',
+      [_cancelled, _iso(range.start), _iso(range.end)],
+    );
+    return [
+      for (final row in rows)
+        PaymentTotalRow(
+          method: PaymentMethod.fromName(row['method'] as String?),
+          totalCents: (row['total'] as int?) ?? 0,
+        ),
+    ];
+  }
+
+  /// Ranking de productos por unidades vendidas dentro de [range].
+  ///
+  /// Con [ascending] devuelve los **menos** vendidos.
+  Future<List<ProductSalesRow>> productSales(
+    DateRange range, {
+    int limit = 10,
+    bool ascending = false,
+  }) async {
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT si.product_id AS product_id, si.barcode AS barcode, '
+      '  si.name AS name, '
+      '  SUM(MAX(si.quantity - si.returned_quantity, 0)) AS qty, '
+      '  SUM($_revenueExpr) AS revenue, '
+      '  SUM($_costExpr) AS cost '
+      'FROM sale_items si JOIN sales s ON s.id = si.sale_id '
+      'WHERE s.status != ? AND s.created_at >= ? AND s.created_at < ? '
+      'GROUP BY si.product_id, si.barcode, si.name '
+      'HAVING qty > 0 '
+      'ORDER BY qty ${ascending ? 'ASC' : 'DESC'}, revenue DESC '
+      'LIMIT ?',
+      [_cancelled, _iso(range.start), _iso(range.end), limit],
+    );
+    return [
+      for (final row in rows)
+        ProductSalesRow(
+          productId: row['product_id'] as int?,
+          barcode: row['barcode'] as String? ?? '',
+          name: row['name'] as String? ?? '',
+          quantity: (row['qty'] as int?) ?? 0,
+          revenueCents: (row['revenue'] as int?) ?? 0,
+          profitCents:
+              ((row['revenue'] as int?) ?? 0) - ((row['cost'] as int?) ?? 0),
+        ),
+    ];
+  }
+
+  /// Productos con existencia que **no** tuvieron movimiento en [range].
+  Future<List<Product>> inactiveProductsWithStock(
+    DateRange range, {
+    int limit = 10,
+  }) async {
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT p.* FROM products p '
+      'WHERE p.active = 1 AND p.uses_inventory = 1 AND p.stock > 0 '
+      'AND p.id NOT IN ('
+      '  SELECT DISTINCT si.product_id '
+      '  FROM sale_items si JOIN sales s ON s.id = si.sale_id '
+      '  WHERE s.status != ? AND s.created_at >= ? AND s.created_at < ? '
+      '  AND si.product_id IS NOT NULL'
+      ') '
+      'ORDER BY p.stock DESC LIMIT ?',
+      [_cancelled, _iso(range.start), _iso(range.end), limit],
+    );
+    return rows.map(Product.fromMap).toList();
+  }
+
+  static String _iso(DateTime value) => value.toIso8601String();
+
+  static DateTime _hourFromBucket(String bucket) =>
+      DateTime.parse('$bucket:00:00');
 }

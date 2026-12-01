@@ -40,6 +40,25 @@ partes.
 - Las ventas anteriores migran como efectivo (sin perder datos).
 - Sin integración con APIs de pago: el POS solo **registra** el método.
 
+### Reportes (auditoría de ganancias)
+- Apartado **Reportes** en la barra lateral (entre Historial y Respaldo).
+- Selector de periodo **Hoy / Semana / Mes / Año / Personalizado**, con
+  comparación contra el periodo anterior (p. ej. `+12%`).
+- Cards: **Venta total**, **Utilidad**, **# de ventas** y **Ticket promedio**,
+  cada una con su variación y el valor del periodo anterior.
+- Gráficas (fl_chart): línea **Venta vs. Utilidad**, barras **Hora pico** (24 h),
+  dona por **forma de pago** y ranking de **Más / Menos vendidos** y productos
+  **con existencia sin movimiento**.
+- **Utilidad = venta − costo** usando el costo histórico del artículo
+  (`sale_items.unit_cost_cents`); el costo y la utilidad se muestran **solo**
+  aquí, nunca en la pantalla de Venta.
+- Las ventas **canceladas** se excluyen y las **devoluciones** se restan
+  (`quantity - returned_quantity`).
+- Las líneas **sin costo registrado** (productos antiguos) se separan y no
+  inflan la utilidad: se avisan con una nota ("sin costo").
+- Agregaciones en SQL (`GROUP BY`) para no cargar todas las ventas en memoria;
+  todo el dinero se calcula en centavos enteros.
+
 ### Catálogo de productos
 - CRUD de productos (agregar, actualizar, eliminar) con código de barras,
   nombre, precio, existencias, estado activo/inactivo y foto.
@@ -210,7 +229,9 @@ partes.
     el valor de esa compra ("último costo").
   - *Pendiente:* costo por lote/entrada y métodos de costeo (promedio ponderado
     o PEPS).
-- Reportes de utilidad y valor del inventario a costo.
+- *Hecho:* el apartado **Reportes** muestra la **utilidad = venta − costo** por
+  periodo (con el costo histórico `sale_items.unit_cost_cents`). *Pendiente:*
+  **valor del inventario a costo**.
 
 ### 2.5 Personalización completa del ticket
 - Encabezado, logo, datos fiscales y leyendas configurables.
@@ -223,7 +244,8 @@ partes.
 - Selección guiada de **giro del negocio** con ajustes sugeridos por tipo.
 - Configuración de impuesto, moneda y formato de fecha/números en el asistente.
 - Descuentos por producto o por venta, con detalle en historial y ticket.
-- Reportes de ventas por fecha y productos más vendidos.
+- *Hecho:* los **Reportes** ya cubren las ventas por fecha
+  (Hoy/Semana/Mes/Año/Personalizado) y los productos más/menos vendidos.
 - Cuentas por pagar a proveedores (pagos, saldo pendiente y vencimientos).
 - **Sincronización entre equipos** y cajas cuando haya varios empleados.
 - Gestión de permisos por rol más detallada (por ejemplo, restringir acciones
@@ -539,3 +561,49 @@ hecho, lo parcial y lo que falta; **no** duplica trabajo existente.
     `onTap`).
 20. Botón flotante circular de debug — **no aplica**: no hay FAB en Venta; el
     único `FloatingActionButton` es "Nuevo usuario" en Usuarios (funcional).
+
+---
+
+## 12. Cómo probar el apartado Reportes (auditoría de ganancias)
+
+Conviene tener ventas registradas con **costo** (productos con costo capturado)
+y alguna venta antigua **sin costo** para ver la nota.
+
+1. **Abrir el apartado**
+   - En la barra lateral, entra a **Reportes** (entre Historial y Respaldo).
+
+2. **Selector de periodo**
+   - Cambia entre **Hoy, Semana, Mes y Año**: las cards y las gráficas se
+     recalculan. La leyenda superior muestra el rango y el periodo "antes".
+   - Elige **Personalizado** y pulsa **Elegir fechas** para abrir el
+     calendario de rango.
+
+3. **Cards (con comparación)**
+   - **Venta total**, **Utilidad**, **Ventas** y **Ticket promedio** muestran el
+     valor del periodo y su variación (`+12%`/`-3%`) frente al periodo anterior;
+     si no hay base previa, dice **"sin base previa"**.
+
+4. **Gráficas**
+   - **Venta vs. utilidad**: pasa el puntero por la línea para ver el tooltip;
+     en Hoy se agrupa por hora, en Semana/Mes/Personalizado por día y en Año por
+     mes.
+   - **Formas de pago**: dona con porcentajes; al pasar el puntero se realza la
+     sección y la leyenda muestra el importe y el %.
+   - **Hora pico**: barras de las 24 horas del día.
+   - **Más vendidos / Menos vendidos**: barras horizontales por unidades.
+   - **Con existencia sin movimiento**: productos activos que usan inventario,
+     tienen existencia y no vendieron en el periodo.
+
+5. **Reglas contables**
+   - Verifica que las ventas **canceladas** no aparecen y que una **devolución**
+     reduce el importe de ese periodo.
+   - Si hay ventas **sin costo** en el periodo, aparece una **nota** avisando el
+     importe, y ese monto **no** se cuenta en la Utilidad.
+
+6. **Validación automatizada**
+   - `flutter test`: las 82 pruebas pasan, incluyendo el grupo `ReportRepository`
+     y la lógica pura en `test/reports_test.dart` (rangos, tendencia, hora pico,
+     ticket promedio, exclusión de canceladas, devoluciones y separación de
+     líneas sin costo).
+   - `flutter analyze`: sin errores ni advertencias nuevas (solo el aviso
+     preexistente de `package:flutter/material.dart`).
