@@ -4,10 +4,11 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'app_paths.dart';
 import 'database.dart';
+import 'product_images.dart';
 
 class BackupService {
   BackupService({required AppDatabase database, Directory? productImagesDir})
@@ -52,21 +53,24 @@ class BackupService {
           columns: ['id', 'image_path'],
         );
         for (final product in products) {
-          final imagePath = product['image_path'] as String?;
-          if (imagePath == null || imagePath.isEmpty) continue;
+          final stored = product['image_path'] as String?;
+          if (stored == null || stored.isEmpty) continue;
 
-          final imageFile = File(imagePath);
-          if (!await imageFile.exists()) {
+          final resolved = resolveProductImagePath(
+            stored,
+            imagesDir: _productImagesDirOverride,
+          );
+          if (resolved == null) {
             throw FileSystemException(
               'Falta una imagen de producto; no se creó el respaldo.',
-              imagePath,
+              stored,
             );
           }
 
           final productId = product['id'] as int;
-          final extension = _safeExtension(imagePath);
+          final extension = _safeExtension(resolved);
           final entryName = 'product_images/product_$productId$extension';
-          final imageBytes = await imageFile.readAsBytes();
+          final imageBytes = await File(resolved).readAsBytes();
           archive.addFile(
             ArchiveFile(entryName, imageBytes.length, imageBytes),
           );
@@ -332,17 +336,15 @@ class BackupService {
       }
       await target.writeAsBytes(_fileBytes(imageFile));
       createdImages.add(target);
-      result[productId] = target.path;
+      // Se guarda solo el nombre del archivo, relativo a la carpeta de fotos.
+      result[productId] = p.basename(target.path);
     }
 
     return result;
   }
 
   Future<Directory> _productImagesDirectory() async =>
-      _productImagesDirOverride ??
-      Directory(
-        p.join((await getApplicationSupportDirectory()).path, 'product_images'),
-      );
+      _productImagesDirOverride ?? await AppPaths.productImagesDir();
 
   static List<int> _fileBytes(ArchiveFile file) => file.content as List<int>;
 

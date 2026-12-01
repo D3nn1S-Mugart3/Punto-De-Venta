@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/money.dart';
+import '../core/product_images.dart';
 import '../core/receipt.dart';
 import '../hardware/cash_drawer_service.dart';
 import '../models.dart';
@@ -870,13 +871,13 @@ class _PosScreenState extends State<PosScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
               children: [
-                if (product.imagePath != null && product.imagePath!.isNotEmpty)
+                if (resolveProductImagePath(product.imagePath) case final path?)
                   Padding(
                     padding: const EdgeInsets.only(right: 10),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadii.image),
                       child: Image.file(
-                        File(product.imagePath!),
+                        File(path),
                         width: 40,
                         height: 40,
                         fit: BoxFit.cover,

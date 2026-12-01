@@ -43,6 +43,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
   List<ProductSalesRow> _topProducts = const [];
   List<ProductSalesRow> _bottomProducts = const [];
   List<Product> _inactive = const [];
+  InventoryValuation _inventory = InventoryValuation.empty;
+  List<InventoryValueRow> _inventoryBreakdown = const [];
 
   @override
   void initState() {
@@ -76,6 +78,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _reports.productSales(range, limit: 10),
       _reports.productSales(range, limit: 10, ascending: true),
       _reports.inactiveProductsWithStock(range, limit: 10),
+      _reports.inventoryValuation(),
+      _reports.inventoryValueByProduct(),
     ]);
 
     if (!mounted || generation != _generation) return;
@@ -91,6 +95,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _topProducts = results[3] as List<ProductSalesRow>;
       _bottomProducts = results[4] as List<ProductSalesRow>;
       _inactive = results[5] as List<Product>;
+      _inventory = results[6] as InventoryValuation;
+      _inventoryBreakdown = results[7] as List<InventoryValueRow>;
       _loading = false;
     });
   }
@@ -219,6 +225,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           children: [
             _kpiWrap(theme),
+            const SizedBox(height: 16),
+            _comparisonCard(theme),
             if (_totals.noCostRevenueCents > 0) ...[
               const SizedBox(height: 16),
               _noCostNote(theme),
@@ -326,6 +334,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
             ],
             const SizedBox(height: 16),
             _inactiveCard(theme),
+            const SizedBox(height: 16),
+            _inventoryCard(theme),
           ],
         );
       },
@@ -460,6 +470,201 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _comparisonCard(ThemeData theme) {
+    return _Card(
+      title: 'Comparación con el periodo anterior',
+      theme: theme,
+      child: Table(
+        columnWidths: const {
+          0: FlexColumnWidth(1.4),
+          1: FlexColumnWidth(1),
+          2: FlexColumnWidth(1),
+          3: FlexColumnWidth(1),
+          4: FlexColumnWidth(0.9),
+        },
+        border: const TableBorder(
+          horizontalInside: BorderSide(color: AppColors.border),
+        ),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: [
+          TableRow(
+            children: [
+              _cell(theme, 'Concepto', header: true, align: TextAlign.left),
+              _cell(theme, 'Actual', header: true),
+              _cell(theme, 'Anterior', header: true),
+              _cell(theme, 'Diferencia', header: true),
+              _cell(theme, 'Cambio', header: true),
+            ],
+          ),
+          _moneyRow(
+            theme,
+            'Venta total',
+            _totals.revenueCents,
+            _previous.revenueCents,
+          ),
+          _moneyRow(
+            theme,
+            'Utilidad',
+            _totals.profitCents,
+            _previous.profitCents,
+          ),
+          _countRow(theme, 'Ventas', _totals.salesCount, _previous.salesCount),
+          _moneyRow(
+            theme,
+            'Ticket promedio',
+            _totals.averageTicketCents,
+            _previous.averageTicketCents,
+          ),
+        ],
+      ),
+    );
+  }
+
+  TableRow _moneyRow(
+    ThemeData theme,
+    String label,
+    int current,
+    int previous,
+  ) {
+    final diff = current - previous;
+    return TableRow(
+      children: [
+        _cell(theme, label, align: TextAlign.left),
+        _cell(theme, formatCents(current)),
+        _cell(theme, formatCents(previous)),
+        _cell(theme, _signedMoney(diff), color: _changeColor(theme, diff)),
+        _cell(
+          theme,
+          _changeLabel(percentChange(current, previous)),
+          color: _changeColor(theme, diff),
+        ),
+      ],
+    );
+  }
+
+  TableRow _countRow(ThemeData theme, String label, int current, int previous) {
+    final diff = current - previous;
+    return TableRow(
+      children: [
+        _cell(theme, label, align: TextAlign.left),
+        _cell(theme, '$current'),
+        _cell(theme, '$previous'),
+        _cell(
+          theme,
+          '${diff > 0 ? '+' : ''}$diff',
+          color: _changeColor(theme, diff),
+        ),
+        _cell(
+          theme,
+          _changeLabel(percentChange(current, previous)),
+          color: _changeColor(theme, diff),
+        ),
+      ],
+    );
+  }
+
+  Color _changeColor(ThemeData theme, int diff) {
+    if (diff > 0) return AppColors.success;
+    if (diff < 0) return AppColors.danger;
+    return theme.colorScheme.outline;
+  }
+
+  String _changeLabel(double? change) =>
+      change == null ? '—' : formatPercentChange(change);
+
+  String _signedMoney(int cents) {
+    if (cents == 0) return formatCents(0);
+    final sign = cents > 0 ? '+' : '-';
+    return '$sign${formatCents(cents.abs())}';
+  }
+
+  Widget _cell(
+    ThemeData theme,
+    String text, {
+    bool header = false,
+    TextAlign align = TextAlign.right,
+    Color? color,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+      child: Text(
+        text,
+        textAlign: align,
+        style: header
+            ? theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.outline,
+                fontWeight: FontWeight.w600,
+              )
+            : theme.textTheme.bodyMedium?.copyWith(
+                color: color ?? AppColors.text,
+                fontWeight: color != null ? FontWeight.w600 : null,
+              ),
+      ),
+    );
+  }
+
+  Widget _inventoryCard(ThemeData theme) {
+    final inventory = _inventory;
+    return _Card(
+      title: 'Valor del inventario a costo (actual)',
+      theme: theme,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                formatCents(inventory.valueCents),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.text,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '${inventory.productsWithCost} producto(s) con existencia y '
+                  'costo registrado.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (inventory.productsMissingCost > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${inventory.productsMissingCost} producto(s) con existencia sin '
+              'costo no se pueden valorar; captura su costo para incluirlos.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.warning,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 240,
+            child: horizontalRanking(
+              theme: theme,
+              color: AppColors.primary,
+              emptyMessage: 'Sin productos con existencia y costo registrado.',
+              items: [
+                for (final row in _inventoryBreakdown)
+                  RankBarItem(
+                    label: row.name,
+                    value: row.valueCents,
+                    caption: '${row.stock} u · ${formatCents(row.valueCents)}',
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

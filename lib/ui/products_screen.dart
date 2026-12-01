@@ -751,9 +751,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
     );
   }
 
-  /// Miniatura del producto; un ícono genérico si no tiene foto.
+  /// Miniatura del producto; un ícono genérico si no tiene foto o si el
+  /// archivo no se encuentra.
   Widget _productThumb(String? imagePath, {double size = 44}) {
-    if (imagePath == null || imagePath.isEmpty) {
+    final resolved = resolveProductImagePath(imagePath);
+    if (resolved == null) {
       return CircleAvatar(
         radius: size / 2,
         backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -763,7 +765,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadii.image),
       child: Image.file(
-        File(imagePath),
+        File(resolved),
         width: size,
         height: size,
         fit: BoxFit.cover,
@@ -901,11 +903,11 @@ class _ProductEditorState extends State<ProductEditor> {
     final theme = Theme.of(context);
     return Row(
       children: [
-        if (_imagePath != null)
+        if (resolveProductImagePath(_imagePath) case final path?)
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadii.control),
             child: Image.file(
-              File(_imagePath!),
+              File(path),
               width: 72,
               height: 72,
               fit: BoxFit.cover,

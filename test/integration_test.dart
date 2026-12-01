@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:punto_venta/core/backup.dart';
 import 'package:punto_venta/core/database.dart';
 import 'package:punto_venta/core/receipt.dart';
@@ -785,14 +786,14 @@ void main() {
       final restoredProducts = ProductRepository(restoredDb);
       final restoredProduct = (await restoredProducts.byBarcode('BACKUP-1'))!;
       expect(restoredProduct.stock, 4);
+      // La foto se guarda como nombre de archivo (relativo a la carpeta de
+      // fotos), no como ruta absoluta.
       expect(restoredProduct.imagePath, isNot(sourceImage.path));
-      expect(await File(restoredProduct.imagePath!).readAsBytes(), [
-        1,
-        2,
-        3,
-        4,
-        5,
-      ]);
+      expect(p.isAbsolute(restoredProduct.imagePath!), isFalse);
+      final restoredImageFile = File(
+        p.join(restoredImages.path, restoredProduct.imagePath!),
+      );
+      expect(await restoredImageFile.readAsBytes(), [1, 2, 3, 4, 5]);
 
       final restoredSales = await SaleRepository(restoredDb).getAll();
       expect(restoredSales, hasLength(1));

@@ -420,5 +420,48 @@ void main() {
       expect(barcodes, contains('IDLE'));
       expect(barcodes, isNot(contains('SOLD')));
     });
+
+    test('inventoryValuation y su desglose usan existencia × costo', () async {
+      final products = ProductRepository(db);
+      await products.insert(
+        Product(
+          barcode: 'CON',
+          name: 'Con costo',
+          priceCents: 1000,
+          costCents: 300,
+          stock: 4,
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      );
+      await products.insert(
+        Product(
+          barcode: 'SIN',
+          name: 'Sin costo',
+          priceCents: 1000,
+          stock: 2,
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      );
+      await products.insert(
+        Product(
+          barcode: 'VACIO',
+          name: 'Sin existencia',
+          priceCents: 1000,
+          costCents: 500,
+          stock: 0,
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      );
+
+      final valuation = await reports.inventoryValuation();
+      expect(valuation.valueCents, 4 * 300);
+      expect(valuation.productsWithCost, 1);
+      expect(valuation.productsMissingCost, 1);
+
+      final breakdown = await reports.inventoryValueByProduct();
+      expect(breakdown.map((row) => row.name), ['Con costo']);
+      expect(breakdown.first.stock, 4);
+      expect(breakdown.first.valueCents, 1200);
+    });
   });
 }

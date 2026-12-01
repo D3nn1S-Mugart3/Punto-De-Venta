@@ -49,6 +49,11 @@ partes.
 - Gráficas (fl_chart): línea **Venta vs. Utilidad**, barras **Hora pico** (24 h),
   dona por **forma de pago** y ranking de **Más / Menos vendidos** y productos
   **con existencia sin movimiento**.
+- **Tabla de comparación** (Actual / Anterior / Diferencia / Cambio %) para venta
+  total, utilidad, ventas y ticket promedio.
+- Card de **valor del inventario a costo** (existencia × costo), con desglose por
+  producto y aviso de productos con existencia **sin costo** (no valorables).
+  Es un dato **actual**, no depende del periodo seleccionado.
 - **Utilidad = venta − costo** usando el costo histórico del artículo
   (`sale_items.unit_cost_cents`); el costo y la utilidad se muestran **solo**
   aquí, nunca en la pantalla de Venta.
@@ -230,8 +235,8 @@ partes.
   - *Pendiente:* costo por lote/entrada y métodos de costeo (promedio ponderado
     o PEPS).
 - *Hecho:* el apartado **Reportes** muestra la **utilidad = venta − costo** por
-  periodo (con el costo histórico `sale_items.unit_cost_cents`). *Pendiente:*
-  **valor del inventario a costo**.
+  periodo (con el costo histórico `sale_items.unit_cost_cents`) y el **valor del
+  inventario a costo** (existencia × costo, con desglose por producto).
 
 ### 2.5 Personalización completa del ticket
 - Encabezado, logo, datos fiscales y leyendas configurables.
@@ -594,16 +599,27 @@ y alguna venta antigua **sin costo** para ver la nota.
    - **Con existencia sin movimiento**: productos activos que usan inventario,
      tienen existencia y no vendieron en el periodo.
 
-5. **Reglas contables**
+5. **Tabla de comparación**
+   - La tabla **"Comparación con el periodo anterior"** muestra Actual / Anterior
+     / Diferencia / Cambio % para venta total, utilidad, ventas y ticket promedio;
+     la diferencia y el cambio se pintan en verde (sube) o rojo (baja).
+
+6. **Valor del inventario a costo**
+   - Al final aparece la card con el **valor total** (existencia × costo) y el
+     **desglose por producto** de mayor valor. Si hay productos con existencia
+     **sin costo**, se avisa que no se pueden valorar. Este dato es **actual** y
+     no cambia al cambiar de periodo.
+
+7. **Reglas contables**
    - Verifica que las ventas **canceladas** no aparecen y que una **devolución**
      reduce el importe de ese periodo.
    - Si hay ventas **sin costo** en el periodo, aparece una **nota** avisando el
      importe, y ese monto **no** se cuenta en la Utilidad.
 
-6. **Validación automatizada**
-   - `flutter test`: las 82 pruebas pasan, incluyendo el grupo `ReportRepository`
+8. **Validación automatizada**
+   - `flutter test`: las 83 pruebas pasan, incluyendo el grupo `ReportRepository`
      y la lógica pura en `test/reports_test.dart` (rangos, tendencia, hora pico,
-     ticket promedio, exclusión de canceladas, devoluciones y separación de
-     líneas sin costo).
+     ticket promedio, exclusión de canceladas, devoluciones, separación de líneas
+     sin costo y valor del inventario a costo).
    - `flutter analyze`: sin errores ni advertencias nuevas (solo el aviso
      preexistente de `package:flutter/material.dart`).

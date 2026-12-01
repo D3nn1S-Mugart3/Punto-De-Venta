@@ -1345,6 +1345,51 @@ class ReportRepository {
     return rows.map(Product.fromMap).toList();
   }
 
+  /// Valor del inventario a costo (existencia × costo de cada producto activo
+  /// que usa inventario y tiene existencia). No depende del periodo.
+  Future<InventoryValuation> inventoryValuation() async {
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT '
+      '  SUM(CASE WHEN p.cost_cents > 0 THEN p.stock * p.cost_cents ELSE 0 END) '
+      '    AS value, '
+      '  SUM(CASE WHEN p.cost_cents > 0 THEN 1 ELSE 0 END) AS with_cost, '
+      '  SUM(CASE WHEN p.cost_cents <= 0 THEN 1 ELSE 0 END) AS missing_cost '
+      'FROM products p '
+      'WHERE p.active = 1 AND p.uses_inventory = 1 AND p.stock > 0',
+    );
+    final row = rows.first;
+    return InventoryValuation(
+      valueCents: (row['value'] as int?) ?? 0,
+      productsWithCost: (row['with_cost'] as int?) ?? 0,
+      productsMissingCost: (row['missing_cost'] as int?) ?? 0,
+    );
+  }
+
+  /// Desglose del valor del inventario por producto (los de mayor valor).
+  Future<List<InventoryValueRow>> inventoryValueByProduct({
+    int limit = 10,
+  }) async {
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT p.name AS name, p.stock AS stock, '
+      '  p.stock * p.cost_cents AS value '
+      'FROM products p '
+      'WHERE p.active = 1 AND p.uses_inventory = 1 AND p.stock > 0 '
+      'AND p.cost_cents > 0 '
+      'ORDER BY value DESC LIMIT ?',
+      [limit],
+    );
+    return [
+      for (final row in rows)
+        InventoryValueRow(
+          name: (row['name'] as String?) ?? '',
+          stock: (row['stock'] as int?) ?? 0,
+          valueCents: (row['value'] as int?) ?? 0,
+        ),
+    ];
+  }
+
   static String _iso(DateTime value) => value.toIso8601String();
 
   static DateTime _hourFromBucket(String bucket) =>

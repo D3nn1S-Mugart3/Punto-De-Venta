@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models.dart';
+import 'app_logger.dart';
+import 'app_paths.dart';
 import 'password.dart';
+import 'product_images.dart';
 
 /// Resultado de completar una venta de forma atómica.
 class SaleResult {
@@ -42,17 +44,21 @@ class AppDataChanges extends ChangeNotifier {
 
 /// Acceso centralizado a SQLite (FFI para escritorio).
 class AppDatabase {
-  static const schemaVersion = 10;
+  static const schemaVersion = 11;
 
   /// Credenciales del usuario administrador creado en la primera ejecución.
   static const defaultAdminUsername = 'admin';
   static const defaultAdminPassword = '12345';
 
-  AppDatabase._({this.overridePath});
+  AppDatabase._({this.overridePath, Directory? backupsDir})
+    : _backupsDirOverride = backupsDir;
   static final AppDatabase instance = AppDatabase._();
 
   /// Ruta alternativa al archivo de BD; la usa el modo de pruebas.
   final String? overridePath;
+
+  /// Carpeta alternativa para los respaldos; la usa el modo de pruebas.
+  final Directory? _backupsDirOverride;
 
   Database? _db;
   final dataChanges = AppDataChanges();
@@ -60,7 +66,8 @@ class AppDatabase {
   void notifyDataChanged() => dataChanges.notifyChanged();
 
   /// Crea una instancia sobre una ruta específica (para pruebas).
-  static AppDatabase openAt(String path) => AppDatabase._(overridePath: path);
+  static AppDatabase openAt(String path, {Directory? backupsDir}) =>
+      AppDatabase._(overridePath: path, backupsDir: backupsDir);
 
   Future<Database> get database async {
     final existing = _db;
@@ -75,20 +82,192 @@ class AppDatabase {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
 
-    final dbPath =
-        overridePath ??
-        p.join((await getApplicationSupportDirectory()).path, 'punto_venta.db');
+    final dbPath = overridePath ?? await AppPaths.databaseFile();
     if (overridePath != null) {
       File(overridePath!).parent.createSync(recursive: true);
+    } else {
+      // Datos en la ubicación definitiva (%APPDATA%). En la primera ejecución
+      // se copia una base antigua que estuviera junto al ejecutable y las
+      // fotos de la carpeta antigua (sin borrar los originales).
+      await _copyLegacyDatabaseIfNeeded(dbPath);
+      await _copyLegacyImages();
     }
+    // Aviso de versiones y respaldo previo a cualquier migración pendiente.
+    await _prepareExistingDatabase(dbPath);
 
-    _db = await openDatabase(
-      dbPath,
-      version: schemaVersion,
-      onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-      onCreate: _onCreate,
-      onUpgrade: _onUpgrade,
+    try {
+      _db = await openDatabase(
+        dbPath,
+        version: schemaVersion,
+        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+        onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
+      );
+      AppLogger.instance.info('Base de datos abierta: $dbPath (v$schemaVersion)');
+    } catch (error, stack) {
+      AppLogger.instance.error(
+        'No se pudo abrir la base de datos en $dbPath',
+        error,
+        stack,
+      );
+      rethrow;
+    }
+  }
+
+  /// Copia, una sola vez y **sin borrar el original**, una base de datos antigua
+  /// que estuviera junto al ejecutable hacia la ubicación definitiva.
+  ///
+  /// Solo actúa si todavía no existe una base en la ubicación nueva.
+  Future<void> _copyLegacyDatabaseIfNeeded(String dbPath) async {
+    final target = File(dbPath);
+    if (target.existsSync()) return;
+
+    final executableDir = File(Platform.resolvedExecutable).parent.path;
+    final legacy = File(p.join(executableDir, AppPaths.legacyDatabaseFileName));
+    if (!legacy.existsSync()) return;
+
+    await target.parent.create(recursive: true);
+    await legacy.copy(target.path);
+    AppLogger.instance.info(
+      'Base de datos antigua copiada de ${legacy.path} a ${target.path}. '
+      'El archivo original NO se borró.',
     );
+  }
+
+  /// Copia, una sola vez, las fotos de la carpeta antigua a la carpeta de datos
+  /// actual. Nunca sobrescribe ni borra los originales.
+  Future<void> _copyLegacyImages() async {
+    try {
+      final copied = await copyLegacyProductImages();
+      if (copied > 0) {
+        AppLogger.instance.info(
+          'Se copiaron $copied foto(s) a la carpeta de datos actual '
+          '(los originales se conservan).',
+        );
+      }
+    } catch (error) {
+      AppLogger.instance.warning(
+        'No se pudieron copiar las fotos antiguas: $error',
+      );
+    }
+  }
+
+  /// Aviso de versiones y respaldo previo a migrar.
+  ///
+  /// - Si los datos son de una versión **más nueva** que esta aplicación (por
+  ///   ejemplo, tras volver a una versión anterior), se detiene con un mensaje
+  ///   claro en vez de un fallo confuso.
+  /// - Si hay migraciones pendientes, se respalda el archivo **antes** de
+  ///   tocar la base. Si el respaldo no se puede crear, lanza para no migrar
+  ///   sin copia.
+  Future<void> _prepareExistingDatabase(String dbPath) async {
+    final file = File(dbPath);
+    // Primera ejecución: se usa onCreate y no hay nada que respaldar.
+    if (!file.existsSync()) return;
+
+    final onDisk = _readUserVersion(file);
+    if (onDisk == null) return; // Archivo no reconocible: lo trata openDatabase.
+
+    if (onDisk > schemaVersion) {
+      final directory = await _backupsDirectory(dbPath);
+      throw StateError(
+        'Los datos pertenecen a una versión más reciente de la aplicación '
+        '(v$onDisk) y no se pueden abrir con esta versión (v$schemaVersion). '
+        'Instala la versión más reciente. Si necesitas volver atrás, tus '
+        'respaldos están en: ${directory.path}',
+      );
+    }
+    if (onDisk == schemaVersion) return; // Sin cambios pendientes.
+
+    AppLogger.instance.info(
+      'Aviso de versión: se actualizará la base de datos de v$onDisk a '
+      'v$schemaVersion; se creará un respaldo previo.',
+    );
+    await _backupBeforeMigration(file, onDisk);
+  }
+
+  /// Carpeta donde se guardan los respaldos previos a migración.
+  Future<Directory> _backupsDirectory(String dbPath) async {
+    final override = _backupsDirOverride;
+    if (override != null) return override;
+    if (overridePath != null) {
+      // Pruebas: junto a la base temporal, sin tocar %APPDATA%.
+      return Directory(p.join(File(dbPath).parent.path, 'backups'));
+    }
+    return AppPaths.backupsDir();
+  }
+
+  /// Copia el archivo de base de datos a un respaldo fechado y conserva los
+  /// últimos 5 respaldos.
+  Future<void> _backupBeforeMigration(File file, int currentVersion) async {
+    final directory = await _backupsDirectory(file.path);
+    await directory.create(recursive: true);
+
+    final stamp = DateTime.now().toIso8601String().replaceAll(
+      RegExp('[:.]'),
+      '-',
+    );
+    final backupPath = p.join(
+      directory.path,
+      'pre_migracion_v${currentVersion}_$stamp.db',
+    );
+
+    await file.copy(backupPath);
+    AppLogger.instance.info(
+      'Respaldo previo a migración (v$currentVersion → v$schemaVersion): '
+      '$backupPath',
+    );
+    _pruneBackups(directory);
+  }
+
+  /// Lee `user_version` directamente del encabezado SQLite, sin abrir la base
+  /// (no la bloquea ni la modifica). Devuelve `null` si no es legible.
+  int? _readUserVersion(File file) {
+    try {
+      final handle = file.openSync();
+      try {
+        final header = handle.readSync(100);
+        if (header.length < 64) return null;
+        if (String.fromCharCodes(header.sublist(0, 15)) != 'SQLite format 3') {
+          return null;
+        }
+        return (header[60] << 24) |
+            (header[61] << 16) |
+            (header[62] << 8) |
+            header[63];
+      } finally {
+        handle.closeSync();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Conserva solo los 5 respaldos previos a migración más recientes.
+  void _pruneBackups(Directory directory) {
+    const keep = 5;
+    try {
+      final backups =
+          directory
+              .listSync()
+              .whereType<File>()
+              .where((file) => p.basename(file.path).startsWith('pre_migracion_'))
+              .toList()
+            ..sort(
+              (a, b) =>
+                  a.statSync().modified.compareTo(b.statSync().modified),
+            );
+      if (backups.length <= keep) return;
+      for (final file in backups.take(backups.length - keep)) {
+        try {
+          file.deleteSync();
+        } catch (_) {
+          // Se ignora: el respaldo puede borrarse manualmente.
+        }
+      }
+    } catch (_) {
+      // La limpieza es de mejor esfuerzo.
+    }
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -259,6 +438,27 @@ class AppDatabase {
       );
       await _addColumnIfMissing(db, 'sales', 'payment_reference', 'TEXT');
       await _addColumnIfMissing(db, 'sales', 'session_id', 'INTEGER');
+    }
+    if (oldVersion < 11) {
+      // La foto pasa de guardar la ruta absoluta a guardar solo el nombre del
+      // archivo dentro de la carpeta de imágenes, para que mover la carpeta de
+      // datos en el futuro no rompa las fotos.
+      final rows = await db.query(
+        'products',
+        columns: ['id', 'image_path'],
+        where: "image_path IS NOT NULL AND image_path <> ''",
+      );
+      for (final row in rows) {
+        final stored = row['image_path'] as String;
+        final name = p.basename(stored);
+        if (name == stored) continue;
+        await db.update(
+          'products',
+          {'image_path': name},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
     }
   }
 

@@ -270,6 +270,43 @@ class ProductSalesRow {
   final int profitCents;
 }
 
+/// Valor del inventario a costo en un momento dado (no depende del periodo).
+class InventoryValuation {
+  const InventoryValuation({
+    required this.valueCents,
+    required this.productsWithCost,
+    required this.productsMissingCost,
+  });
+
+  /// Suma de existencia × costo de los productos con costo conocido.
+  final int valueCents;
+
+  /// Productos con existencia y costo registrado.
+  final int productsWithCost;
+
+  /// Productos con existencia pero **sin costo**: no se pueden valorar.
+  final int productsMissingCost;
+
+  static const empty = InventoryValuation(
+    valueCents: 0,
+    productsWithCost: 0,
+    productsMissingCost: 0,
+  );
+}
+
+/// Producto dentro del desglose del valor del inventario.
+class InventoryValueRow {
+  const InventoryValueRow({
+    required this.name,
+    required this.stock,
+    required this.valueCents,
+  });
+
+  final String name;
+  final int stock;
+  final int valueCents;
+}
+
 /// Variación relativa de [current] respecto a [previous].
 ///
 /// Devuelve `null` cuando no hay base de comparación (`previous == 0`).

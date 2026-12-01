@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.puntoventa" "\0"
-            VALUE "FileDescription", "punto_venta" "\0"
+            VALUE "FileDescription", "Punto de Venta - Sistema de punto de venta" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "punto_venta" "\0"
+            VALUE "InternalName", "PuntoDeVenta" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.puntoventa. All rights reserved." "\0"
-            VALUE "OriginalFilename", "punto_venta.exe" "\0"
-            VALUE "ProductName", "punto_venta" "\0"
+            VALUE "OriginalFilename", "PuntoDeVenta.exe" "\0"
+            VALUE "ProductName", "Punto de Venta" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

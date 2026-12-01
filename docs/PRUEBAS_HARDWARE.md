@@ -9,7 +9,7 @@ comunes.
 ## 1. Antes de empezar
 
 - La app ya compilada está en:
-  `build\windows\x64\runner\Release\punto_venta.exe` (ejecutar el `.exe`
+  `build\windows\x64\runner\Release\PuntoDeVenta.exe` (ejecutar el `.exe`
   junto con su carpeta `data` acompañante; no moverlo solo).
 - En desarrollo se abre con `flutter run -d windows`.
 - La app guarda sus datos localmente en:
@@ -319,15 +319,26 @@ es posible, alguna venta antigua **sin costo** para ver la nota).
      (dona con %), **Hora pico** (24 barras) y los rankings **Más/Menos
      vendidos** y **Con existencia sin movimiento**.
 
-5. **Reglas contables**
+5. **Tabla de comparación**
+   - Bajo las cards, la tabla **"Comparación con el periodo anterior"** muestra
+     Actual / Anterior / Diferencia / Cambio % (verde si sube, rojo si baja).
+
+6. **Valor del inventario a costo**
+   - Al final, la card muestra el **valor total** del inventario (existencia ×
+     costo) y el **desglose** de los productos de mayor valor. Si hay productos
+     con existencia **sin costo**, avisa que no se pueden valorar. Este dato es
+     **actual** y no cambia con el periodo.
+
+7. **Reglas contables**
    - Una venta **cancelada** no aparece; una **devolución** reduce el importe.
    - Si hay ventas **sin costo**, aparece una **nota** con el importe, y ese
      monto **no** se suma a la Utilidad.
 
 > Validación automatizada: `flutter test` corre `test/reports_test.dart` (lógica
 > pura de periodos/tendencia/hora pico y las agregaciones de `ReportRepository`:
-> exclusión de canceladas, devoluciones y separación de líneas sin costo).
-> Total de la suite: **82 pruebas**.
+> exclusión de canceladas, devoluciones, separación de líneas sin costo y valor
+> del inventario a costo).
+> Total de la suite: **83 pruebas**.
 
 ---
 
@@ -343,7 +354,7 @@ es posible, alguna venta antigua **sin costo** para ver la nota).
 | La cámara no lee (lenta o nunca) | Baja resolución, reflejos, código lejos | Iluminar el código, acercar la cámara, pantalla plana, desactivar fotografía automática y usar "Escanear" manual |
 | No se abre el ticket al cobrar | Visor de PDF predeterminado no instalado | Instalar un visor de PDF (Edge, Adobe). El PDF siempre se guarda en Documentos\Punto de Venta\tickets |
 | El ticket se abre pero no imprime | Configuración de impresora | Abrir el PDF e imprimir desde el visor; se puede configurar impresión en 80mm en la impresora |
-| La app no abre (.exe solito) | Falta la carpeta `data` junto al exe | Mantener `punto_venta.exe` y su carpeta `data` juntos al copiar |
+| La app no abre (.exe solito) | Falta la carpeta `data` junto al exe | Mantener `PuntoDeVenta.exe` y su carpeta `data` juntos al copiar |
 | El saldo de caja no coincide | Varias cajas/concurrentes o edición manual de la BD | El sistema es de una sola caja; verificar movimientos en la pestaña Caja |
 | Cuadro "En caja" no se actualiza tras cobrar | Caso raro | Cambiar de pestaña y volver; al iniciar la app el saldo se lee de la BD |
 | No puedo entrar con `admin` / `12345` | La base ya tiene usuarios (se cambió la clave o se creó otro administrador antes) | Pedir las credenciales vigentes al encargado; el usuario `admin`/`12345` solo se crea cuando todavía no existe ningún usuario |
@@ -394,5 +405,7 @@ es posible, alguna venta antigua **sin costo** para ver la nota).
 - [ ] **Reportes**: el selector Hoy/Semana/Mes/Año/Personalizado recalcula cards y gráficas.
 - [ ] **Reportes**: las cards muestran la comparación contra el periodo anterior.
 - [ ] **Reportes**: con ventas sin costo aparece la nota y ese monto no infla la Utilidad.
+- [ ] **Reportes**: la tabla de comparación muestra Actual / Anterior / Diferencia / Cambio %.
+- [ ] **Reportes**: la card de valor del inventario a costo muestra el total y el desglose.
 - [ ] **Cámara**: la vista previa se abre y lee un código correctamente.
 - [ ] La app queda instalada junto con su carpeta `data`.
