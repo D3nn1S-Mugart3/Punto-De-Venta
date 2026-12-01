@@ -700,6 +700,22 @@ void main() {
       );
       expect(departments, hasLength(1));
 
+      // Columnas de formas de pago del esquema v10.
+      final salesCols = await (await db.database).rawQuery(
+        'PRAGMA table_info(sales)',
+      );
+      expect(
+        salesCols.map((c) => c['name']),
+        containsAll(['payment_method', 'payment_reference', 'session_id']),
+      );
+      final legacyMethod = await (await db.database).rawQuery(
+        'SELECT payment_method FROM sales LIMIT 1',
+      );
+      // Las ventas preexistentes quedan como efectivo.
+      if (legacyMethod.isNotEmpty) {
+        expect(legacyMethod.first['payment_method'], 'cash');
+      }
+
       final repo = ProductRepository(db);
       final seeded = await repo.byBarcode('MIG1');
       expect(seeded, isNotNull);
@@ -965,5 +981,146 @@ void main() {
     pos.dispose();
     await settings.save(const BusinessSettings());
     settings.dispose();
+  });
+
+  group('Formas de pago (Fase 2)', () {
+    test('la venta en efectivo suma al cajón y guarda el método', () async {
+      await _openCash(cash);
+      final item = await _insertProduct(
+        products,
+        barcode: 'P1',
+        name: 'Cuaderno',
+        priceCents: 2500,
+        stock: 5,
+      );
+
+      final result = await db.completeSale(
+        items: [CartItem(product: item, quantity: 1)],
+        paidCents: 3000,
+      );
+
+      expect(result.paymentMethod, PaymentMethod.cash);
+      expect(result.changeCents, 500);
+      expect(await cash.getBalance(), 2500);
+      final sale = (await sales.byId(result.saleId))!;
+      expect(sale.paymentMethod, PaymentMethod.cash);
+      expect(sale.paymentReference, isNull);
+    });
+
+    test('tarjeta registra la venta pero no toca el efectivo del cajón',
+        () async {
+      await _openCash(cash);
+      final item = await _insertProduct(
+        products,
+        barcode: 'P2',
+        name: 'Mochila',
+        priceCents: 40000,
+        stock: 3,
+      );
+
+      final result = await db.completeSale(
+        items: [CartItem(product: item, quantity: 1)],
+        paidCents: 0,
+        paymentMethod: PaymentMethod.card,
+        paymentReference: 'AUTH-9931',
+      );
+
+      expect(result.paymentMethod, PaymentMethod.card);
+      expect(result.changeCents, 0);
+      expect(result.paidCents, 40000);
+      expect(await cash.getBalance(), 0);
+      final transactions = await cash.getTransactions();
+      expect(transactions.where((t) => t.kind == CashKind.venta), isEmpty);
+      expect((await products.byBarcode('P2'))!.stock, 2);
+
+      final sale = (await sales.byId(result.saleId))!;
+      expect(sale.paymentMethod, PaymentMethod.card);
+      expect(sale.paymentReference, 'AUTH-9931');
+    });
+
+    test('transferencia guarda referencia y deja el cajón intacto', () async {
+      await _openCash(cash);
+      final item = await _insertProduct(
+        products,
+        barcode: 'P3',
+        name: 'Impresión',
+        priceCents: 500,
+        stock: 100,
+      );
+
+      final result = await db.completeSale(
+        items: [CartItem(product: item, quantity: 2)],
+        paidCents: 0,
+        paymentMethod: PaymentMethod.transfer,
+        paymentReference: '  4477  ',
+      );
+
+      expect(result.paymentMethod, PaymentMethod.transfer);
+      expect(result.paymentReference, '4477');
+      expect(await cash.getBalance(), 0);
+      expect((await sales.byId(result.saleId))!.paymentReference, '4477');
+    });
+
+    test('el desglose del corte separa efectivo, tarjeta y transferencia',
+        () async {
+      await _openCash(cash);
+      final item = await _insertProduct(
+        products,
+        barcode: 'P4',
+        name: 'Producto',
+        priceCents: 1000,
+        stock: 50,
+      );
+      final session = (await cash.getActiveSession())!;
+
+      await db.completeSale(
+        items: [CartItem(product: item, quantity: 1)],
+        paidCents: 1000,
+      );
+      await db.completeSale(
+        items: [CartItem(product: item, quantity: 2)],
+        paidCents: 0,
+        paymentMethod: PaymentMethod.card,
+      );
+      await db.completeSale(
+        items: [CartItem(product: item, quantity: 3)],
+        paidCents: 0,
+        paymentMethod: PaymentMethod.transfer,
+      );
+
+      final totals = await cash.salesTotalsByPaymentMethod(session.id);
+      expect(totals[PaymentMethod.cash], 1000);
+      expect(totals[PaymentMethod.card], 2000);
+      expect(totals[PaymentMethod.transfer], 3000);
+      // Solo el efectivo entró al cajón.
+      expect(await cash.getBalance(), 1000);
+    });
+
+    test('PosController: cobra con tarjeta sin monto recibido', () async {
+      await cash.add(kind: CashKind.apertura, amountCents: 0);
+      final item = await _insertProduct(
+        products,
+        barcode: 'P5',
+        name: 'Artículo',
+        priceCents: 1500,
+        stock: 5,
+      );
+      final pos = PosController(db: db, products: products);
+      await pos.addBarcode(item.barcode);
+
+      pos.setPaymentMethod(PaymentMethod.card);
+      expect(pos.isCash, isFalse);
+      expect(pos.canCharge, isTrue);
+      expect(pos.changeCents, 0);
+
+      final result = await pos.charge();
+      expect(result, isNotNull);
+      expect(result!.paymentMethod, PaymentMethod.card);
+      expect(await cash.getBalance(), 0);
+      // Tras cobrar vuelve al método por defecto (efectivo).
+      expect(pos.paymentMethod, PaymentMethod.cash);
+
+      pos.dispose();
+    });
   });
 }

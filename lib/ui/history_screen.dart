@@ -357,7 +357,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ),
         subtitle: Text(
           '$date   ·   ${_statusLabel(sale.status)}   ·   '
-          'Recibido: ${formatCents(sale.paidCents)}',
+          '${sale.paymentMethod == PaymentMethod.cash ? 'Efectivo' : sale.paymentMethod.label}'
+          '${sale.paymentMethod == PaymentMethod.cash ? ' · Recibido: ${formatCents(sale.paidCents)}' : ''}',
           style: theme.textTheme.bodySmall,
         ),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -446,12 +447,44 @@ class _HistoryScreenState extends State<HistoryScreen> {
             children: [
               const Expanded(
                 child: Text(
-                  'Cambio entregado:',
+                  'Forma de pago:',
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
+              Text(sale.paymentMethod.label),
+            ],
+          ),
+          if ((sale.paymentReference ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Referencia:',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Text(sale.paymentReference!.trim()),
+              ],
+            ),
+          ],
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  sale.paymentMethod == PaymentMethod.cash
+                      ? 'Cambio entregado:'
+                      : 'Recibido (cobro exacto):',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
               Text(
-                formatCents(sale.changeCents),
+                formatCents(
+                  sale.paymentMethod == PaymentMethod.cash
+                      ? sale.changeCents
+                      : sale.paidCents,
+                ),
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   color: theme.colorScheme.primary,

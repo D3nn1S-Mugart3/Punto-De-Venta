@@ -129,23 +129,40 @@ Future<String> saveSaleTicket(
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
-              pw.Text('Recibido', style: stylePequeno),
-              pw.Text(
-                formatCents(sale.paidCents, settings: business),
-                style: stylePequeno,
-              ),
+              pw.Text('Forma de pago', style: stylePequeno),
+              pw.Text(sale.paymentMethod.label, style: stylePequeno),
             ],
           ),
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Text('Cambio', style: stylePequeno),
-              pw.Text(
-                formatCents(sale.changeCents, settings: business),
-                style: stylePequeno,
-              ),
-            ],
-          ),
+          if ((sale.paymentReference ?? '').trim().isNotEmpty)
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('Referencia', style: stylePequeno),
+                pw.Text(sale.paymentReference!.trim(), style: stylePequeno),
+              ],
+            ),
+          if (sale.paymentMethod == PaymentMethod.cash) ...[
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('Recibido', style: stylePequeno),
+                pw.Text(
+                  formatCents(sale.paidCents, settings: business),
+                  style: stylePequeno,
+                ),
+              ],
+            ),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('Cambio', style: stylePequeno),
+                pw.Text(
+                  formatCents(sale.changeCents, settings: business),
+                  style: stylePequeno,
+                ),
+              ],
+            ),
+          ],
           pw.SizedBox(height: 12),
           pw.Center(child: pw.Text(business.ticketFooter, style: stylePequeno)),
         ],

@@ -20,6 +20,26 @@ partes.
 - Validación de existencias dentro de la transacción: una venta sin stock
   suficiente se revierte por completo.
 
+### Formas de pago y confirmación post-cobro (Fase 2)
+- **Método de pago por venta**: **Efectivo**, **Tarjeta** o **Transferencia**
+  (`sales.payment_method`, esquema v10). Efectivo es el método por defecto y el
+  **único** que suma al saldo del cajón y al "En caja"; tarjeta y transferencia
+  se cobran fuera del POS y se registran como cobro exacto (sin cambio).
+- **Referencia opcional** (`sales.payment_reference`) para anotar el folio o los
+  últimos dígitos en tarjeta/transferencia (se guarda sin espacios sobrantes).
+- **Cobro en Venta**: con Efectivo se muestran los billetes y el "Monto
+  recibido"/cambio; con Tarjeta/Transferencia se ocultan esos controles y solo
+  se captura la referencia, dejando COBRAR habilitado de inmediato.
+- **Confirmación post-cobro**: resumen con Total, Forma de pago, Referencia,
+  Recibido y Cambio (solo efectivo), con botones **Imprimir ticket** y **Nueva
+  venta**.
+- **Corte por forma de pago**: Caja y el cierre de turno muestran el desglose
+  por método ("Ventas en …" + "Total vendido") y el "Efectivo esperado en
+  cajón" por separado.
+- El **ticket PDF** y el **Historial** muestran forma de pago y referencia.
+- Las ventas anteriores migran como efectivo (sin perder datos).
+- Sin integración con APIs de pago: el POS solo **registra** el método.
+
 ### Catálogo de productos
 - CRUD de productos (agregar, actualizar, eliminar) con código de barras,
   nombre, precio, existencias, estado activo/inactivo y foto.
@@ -90,7 +110,7 @@ partes.
   estricto falla y revierte si no alcanza, y sin bloqueo descuenta igual (la
   existencia puede quedar negativa). La venta sigue guardando `unit_cost_cents`.
 - Los productos **sin inventario** nunca se limitan por existencia.
-- `flutter test`: 57 pruebas en verde, incluyendo `test/product_pricing_test.dart`
+- `flutter test`: 62 pruebas en verde, incluyendo `test/product_pricing_test.dart`
   (aviso vs. bloqueo de existencias y sobreventa con existencia negativa).
 
 > **Pendiente de este conjunto (paso 5):** actualización del costo del producto
@@ -141,7 +161,7 @@ partes.
   activo**.
 
 ### Respaldo e infraestructura
-- Persistencia local en SQLite con migración de esquema (`schemaVersion` 9).
+- Persistencia local en SQLite con migración de esquema (`schemaVersion` 10).
 - Exportación de respaldo ZIP con la base de datos y las fotos de productos;
   restauración con validación, confirmación y actualización de pantallas.
 - Paleta y estilos globales centralizados en `lib/ui/app_theme.dart`.
@@ -163,15 +183,19 @@ partes.
 - (Deseable) Elegir impresora y tamaño de papel; envío a impresora del sistema.
 
 ### 2.2 Formas de pago detalladas
+- *Hecho (Fase 2):* **Efectivo, Tarjeta y Transferencia** (un solo método por
+  venta), referencia opcional, solo el efectivo suma al cajón, corte con
+  desglose por método, confirmación post-cobro con **Imprimir** y **Nueva
+  venta**, y forma de pago visible en historial y ticket.
 - **Pago en dólares y tipo de cambio**: captura de moneda extranjera, tipo de
   cambio configurable y cálculo del cambio en moneda local.
 - **Comisión de tarjeta**: porcentaje o monto fijo que se suma o descuenta en
   pagos con tarjeta.
-- **Transferencias, cheque, vales y pagos mixtos**: una venta puede combinar
-  varios métodos; se registra el desglose por método.
+- **Pagos mixtos (varios métodos en una venta)**: combinar efectivo + tarjeta +
+  transferencia en un mismo cobro, registrando el desglose por método.
+- **Cheque y vales** como métodos adicionales.
 - **Crédito a clientes**: ventas a crédito con saldo pendiente, abonos y
   seguimiento por cliente.
-- Conservar en el historial y en el ticket el desglose por forma de pago.
 
 ### 2.3 Producto común (venta rápida)
 - **Producto común / genérico**: cobrar un monto libre sin seleccionar un
@@ -210,8 +234,8 @@ partes.
 ## 3. Orden sugerido
 
 1. Impresión de ticket desde Ajustes (automática / manual / desactivada).
-2. Formas de pago detalladas (efectivo, dólares/tipo de cambio, tarjeta con
-   comisión, transferencias/cheque/vales, pagos mixtos).
+2. Formas de pago detalladas: *hecho* efectivo/tarjeta/transferencia; *pendiente*
+   dólares/tipo de cambio, comisión de tarjeta, cheque/vales y pagos mixtos.
 3. Producto común y crédito a clientes.
 4. Costeo de inventario y reportes de utilidad.
 5. Personalización completa del ticket.
@@ -283,7 +307,7 @@ pruebas automatizadas y revisando que una base existente siga funcionando.
    - Ejecuta `flutter test` (o
      `flutter test test/product_pricing_test.dart test/integration_test.dart`).
    - **Esperado:** todas pasan. Incluye los casos de precio/ganancia (con
-     costo 0), mayoreo y descuento de inventario, más la migración v1→v9.
+     costo 0), mayoreo y descuento de inventario, más la migración v1→v10.
 
 2. **Migración sin perder datos**
    - Abre la app con una base ya existente (o su respaldo).
@@ -408,3 +432,110 @@ En **Venta**, con la caja abierta.
    - `flutter test test/product_pricing_test.dart`: incluye la sobreventa con
      existencia negativa (sin bloqueo), el bloqueo estricto y el grupo
      "Venta: aviso frente a bloqueo de existencias".
+
+---
+
+## 10. Cómo probar las formas de pago y la confirmación post-cobro (Fase 2)
+
+Con la caja abierta, en la pestaña **Venta**.
+
+1. **Efectivo (por defecto)**
+   - Agrega un producto y cobra como siempre: se muestran los billetes, el
+     "Monto recibido" y el **CAMBIO**.
+   - Al cobrar aparece el resumen con **Forma de pago: Efectivo**, el
+     **Recibido** y el **Cambio a entregar**. El saldo **En caja** sube con el
+     total.
+
+2. **Tarjeta / Transferencia**
+   - En "Forma de pago" elige **Tarjeta** (o **Transferencia**): desaparecen los
+     billetes y el "Monto recibido"; aparece **"Referencia / últimos dígitos
+     (opcional)"** y **COBRAR** queda habilitado de inmediato.
+   - Anota una referencia (por ejemplo `AUTH-9931`) y cobra: el resumen muestra
+     la forma de pago y la referencia, **sin cambio**, y **el saldo En caja NO
+     cambia** (el cobro fue con la terminal/el banco, fuera del POS).
+
+3. **Confirmación post-cobro**
+   - El resumen ofrece **Imprimir ticket** (genera/abre el PDF) y **Nueva
+     venta** (cierra el resumen y deja el carrito listo para la siguiente).
+   - **Esc** o **Nueva venta** cierran el resumen.
+
+4. **Corte de caja por método**
+   - **Caja**: bajo el saldo aparece el "Efectivo esperado en cajón" y el
+     desglose ("Ventas en Efectivo/Tarjeta/Transferencia" + "Total vendido").
+   - Al **cerrar turno**, el resumen muestra el desglose por método, el efectivo
+     esperado, el efectivo contado y la diferencia.
+
+5. **Historial y ticket**
+   - **Historial**: la venta con tarjeta/transferencia muestra el método (y la
+     referencia); en efectivo, además el recibido y el cambio. Reimprime el
+     ticket y verifica que la forma de pago aparece en el PDF.
+
+6. **Validación automatizada**
+   - `flutter test`: las 62 pruebas pasan, incluyendo el grupo "Formas de pago
+     (Fase 2)" en `test/integration_test.dart` (efectivo suma al cajón; tarjeta
+     no lo toca; transferencia guarda la referencia sin espacios; desglose del
+     corte por método; `PosController` cobra con tarjeta sin monto recibido y
+     vuelve a efectivo).
+
+---
+
+## 11. Estado de las tareas del plan de mejoras (Fases 1–4)
+
+Auditoría del 2 de diciembre de 2026 sobre el plan de Fases 1–4. Marca lo ya
+hecho, lo parcial y lo que falta; **no** duplica trabajo existente.
+
+### Fase 1 — Flujo de venta y teclado — COMPLETA
+1. Foco persistente del campo de código — hecho (`pos_screen.dart`: `_scanFocus`
+   + `_requestScanFocus()` al iniciar, agregar, cobrar, limpiar, con `Esc` y tras
+   pulsar botones).
+2. Atajos de teclado — hecho (`CallbackShortcuts`): ↑/↓ (línea o sugerencias),
+   `+`/`-` (cantidad), `Supr` (quitar), `F2`/`F3`/`F8`, `Enter` en "Monto
+   recibido" cobra y `Esc` limpia el campo activo. (`F4` abre la cámara.)
+3. Autocompletado por nombre/código (máx. 8, ↑/↓ + `Enter`, prioriza código
+   exacto → prefijo → nombre) — hecho (`ProductRepository.search`).
+4. Artículo "Varios" (`Ctrl+P` / `Ins`) — hecho.
+5. Duplicado incrementa la cantidad de la línea — hecho (`PosController._addProduct`).
+
+### Fase 2 — Validación del cobro
+6. **Parcial.** Hecho: con el recibido menor al total, CAMBIO se muestra en rojo
+   y aparece "Faltan $X" y COBRAR queda deshabilitado; con el recibido ≥ total,
+   CAMBIO en verde; los botones de billetes **establecen** el monto (consistente
+   con "Exacto"). **Falta:** el campo "Monto recibido" no restringe a solo
+   números ni muestra el `$` (`lib/ui/widgets.dart`, `AmountField` usa
+   `inputFormatters: const []`).
+7. Método de pago Efectivo/Tarjeta/Transferencia (oculta billetes y cambio, y
+   deja COBRAR directo) — **hecho**.
+8. **Parcial.** Hecho: el resumen post-cobro muestra el "CAMBIO A ENTREGAR" en
+   grande y se cierra con `Enter` (botón "Nueva venta" con autofocus) o `Esc`;
+   el foco vuelve al campo de código. **Falta:** el cierre automático a los 3
+   segundos (la especificación lo plantea como alternativa a `Enter`).
+9. Deshacer al eliminar (SnackBar con "Deshacer") — **hecho**.
+
+### Fase 3 — Funciones de "elevanta"
+10. Ventas pendientes / varios tickets en pestañas (`F6`, persistencia) — **falta**.
+11. **Parcial.** El aviso de existencia con color ya está dentro de cada línea
+    ("· N disp.", naranja / rojo "Solo hay N" / "Sin existencia"); **falta** una
+    columna dedicada.
+12. Reimprimir último ticket / Ventas del día / Devoluciones desde Venta —
+    **falta** (hoy viven en **Historial**: reimpresión, devoluciones y
+    cancelaciones).
+13. Asignar cliente (fiados/créditos) — **falta** (no existe modelo de clientes).
+
+### Fase 4 — Diseño y legibilidad
+14. **Parcial.** Hecho: `ListView.builder`, línea seleccionada resaltada,
+    cantidad con stepper e importe alineado a la derecha. **Falta:** filas más
+    altas, tamaños explícitos de 16–18 px y el código de barras en gris bajo el
+    nombre.
+15. Contraste ≥ 4.5:1 (botón "Agregar", botones deshabilitados, textos
+    secundarios) — **falta** (sin ajustes explícitos; el tema usa
+    `AppColors.muted`).
+16. Menú lateral colapsado por defecto y recordar la preferencia — **falta**
+    (hoy inicia extendido y no se guarda).
+17. Iniciales/ícono cuando el producto no tiene foto — **falta** (la fila solo
+    muestra la imagen si existe).
+18. Ocultar el botón de cámara en escritorio (con opción en Ajustes) — **falta**
+    (siempre visible).
+19. Chip "En caja" clickeable para ir a Caja — **falta** (el `Chip` no tiene
+    `onTap`).
+20. Botón flotante circular de debug — **no aplica**: no hay FAB en Venta; el
+    único `FloatingActionButton` es "Nuevo usuario" en Usuarios (funcional).

@@ -151,7 +151,7 @@ cambia pantallas. Para comprobarlo con hardware real:
 
 > La validación principal de este paso es automatizada: `flutter test` debe pasar
 > todas las pruebas (precio/ganancia, mayoreo, descuento de inventario y
-> migración v1→v9).
+> migración v1→v10).
 
 ---
 
@@ -254,7 +254,50 @@ Con la caja abierta, en la pestaña **Venta**.
 
 ---
 
-## 10. Solución de problemas
+## 10. Probar las formas de pago y la confirmación post-cobro (Fase 2)
+
+Con la caja abierta, en la pestaña **Venta**.
+
+1. **Efectivo (método por defecto)**
+   - Cobra un producto como siempre: verás los billetes, el "Monto recibido" y
+     el **CAMBIO**.
+   - Al cobrar aparece el resumen con **Forma de pago: Efectivo**, el
+     **Recibido**, el **Cambio a entregar** y los botones **Imprimir ticket** y
+     **Nueva venta**. El saldo **En caja** sube con el total.
+
+2. **Tarjeta / Transferencia (cobro fuera del POS)**
+   - Elige **Tarjeta** (o **Transferencia**) en "Forma de pago": desaparecen los
+     billetes y el monto recibido; aparece **"Referencia / últimos dígitos
+     (opcional)"** y **COBRAR** queda habilitado al instante.
+   - Anota una referencia (por ejemplo `AUTH-9931`) y cobra.
+   - **Esperado:** el resumen muestra la forma de pago y la referencia, **sin
+     cambio**, y el saldo **En caja NO cambia** (el dinero se cobró con la
+     terminal o el banco, no entró al cajón).
+
+3. **Confirmación post-cobro**
+   - **Imprimir ticket** genera/abre el PDF; **Nueva venta** cierra el resumen y
+     deja el carrito listo. También puedes cerrar con **Esc**.
+
+4. **Corte por forma de pago**
+   - **Caja**: bajo el saldo aparecen el **"Efectivo esperado en cajón"** y el
+     desglose **"Ventas en Efectivo/Tarjeta/Transferencia"** con el "Total
+     vendido".
+   - Al **cerrar turno** el resumen muestra el desglose por método, el efectivo
+     esperado, el efectivo contado y la diferencia.
+
+5. **Historial y ticket**
+   - **Historial**: la venta muestra la forma de pago (y la referencia); en
+     efectivo, además, el recibido y el cambio. Reimprime el ticket y comprueba
+     que la forma de pago aparece en el PDF.
+
+> Validación automatizada: `flutter test` corre el grupo "Formas de pago (Fase
+> 2)" en `test/integration_test.dart` (efectivo suma al cajón; tarjeta no lo
+> toca; transferencia guarda la referencia; desglose del corte por método y
+> cobro con tarjeta desde el controlador).
+
+---
+
+## 11. Solución de problemas
 
 | Síntoma | Causa probable | Solución |
 | --- | --- | --- |
@@ -281,7 +324,7 @@ Con la caja abierta, en la pestaña **Venta**.
 
 ---
 
-## 11. Checklist final
+## 12. Checklist final
 
 - [ ] Al abrir la app aparece **"Comenzar nuevo turno"** pidiendo usuario.
 - [ ] Se entra con `admin` / `12345` y se registra el **efectivo inicial**.
@@ -294,7 +337,11 @@ Con la caja abierta, en la pestaña **Venta**.
 - [ ] Código desconocido muestra aviso.
 - [ ] Botones de billetes y teclado numérico fijan el monto recibido.
 - [ ] El **cambio** se calcula bien con montos exactos y con billetes.
-- [ ] **Cobrar** muestra el cartel de cambio, genera el PDF y suma a "En caja".
+- [ ] **Cobrar** muestra el resumen post-cobro, genera el PDF y suma a "En caja".
+- [ ] Con **Tarjeta/Transferencia** se ocultan billetes y monto recibido, y el cajón **no** cambia.
+- [ ] El resumen post-cobro ofrece **Imprimir ticket** y **Nueva venta**.
+- [ ] **Caja** muestra el desglose por forma de pago y el efectivo esperado en cajón.
+- [ ] **Historial** y ticket muestran la forma de pago (y la referencia).
 - [ ] **Caja**: apertura da saldo; ingreso/retiro lo modifican.
 - [ ] **Productos**: crear/editar/desactivar/eliminar; el stock baja al vender.
 - [ ] Formulario de producto ancho, con costo/ganancia/precio conectados y "Ganas $X por pieza".

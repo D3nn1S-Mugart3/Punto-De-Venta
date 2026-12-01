@@ -40,10 +40,20 @@ class PosController extends ChangeNotifier {
   int? _receivedCents;
   bool _selling = false;
   int? _selectedIndex;
+  PaymentMethod _paymentMethod = PaymentMethod.cash;
+  String _paymentReference = '';
 
   List<CartItem> get items => List.unmodifiable(_items);
   int? get receivedCents => _receivedCents;
   bool get selling => _selling;
+
+  /// Forma de pago elegida para la venta actual. El efectivo es el método por
+  /// defecto y el único que suma al saldo del cajón.
+  PaymentMethod get paymentMethod => _paymentMethod;
+  bool get isCash => _paymentMethod == PaymentMethod.cash;
+
+  /// Folio o últimos dígitos anotados en tarjeta/transferencia.
+  String get paymentReference => _paymentReference;
 
   /// Bloqueo estricto de existencias (Ajustes). Si está apagado (por defecto)
   /// solo se advierte al vender de más y la existencia puede quedar negativa.
@@ -100,9 +110,11 @@ class PosController extends ChangeNotifier {
     notifyListeners();
   }
 
-  int get changeCents => (_receivedCents ?? 0) - totalCents;
+  // El cambio solo aplica al efectivo; tarjeta/transferencia se cobran exactas.
+  int get changeCents =>
+      isCash ? (_receivedCents ?? 0) - totalCents : 0;
 
-  bool get hasEnoughChange => (_receivedCents ?? 0) >= totalCents;
+  bool get hasEnoughChange => !isCash || (_receivedCents ?? 0) >= totalCents;
 
   bool get canCharge => _items.isNotEmpty && hasEnoughChange && !_selling;
 
@@ -307,6 +319,20 @@ class PosController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Cambia la forma de pago de la venta. Al pasar a tarjeta/transferencia se
+  /// limpia el monto recibido (se cobra exacto, sin cambio).
+  void setPaymentMethod(PaymentMethod method) {
+    if (_paymentMethod == method) return;
+    _paymentMethod = method;
+    if (method.isElectronic) _receivedCents = null;
+    notifyListeners();
+  }
+
+  void setPaymentReference(String value) {
+    _paymentReference = value;
+    notifyListeners();
+  }
+
   /// Monto recibido exacto, ingresado como texto en pesos.
   void setReceivedFromText(String raw) {
     _receivedCents = pesitosToCents(raw);
@@ -323,13 +349,20 @@ class PosController extends ChangeNotifier {
     _items.clear();
     _receivedCents = null;
     _selectedIndex = null;
+    _paymentMethod = PaymentMethod.cash;
+    _paymentReference = '';
     notifyListeners();
   }
 
   /// Cobra la venta actual. Devuelve el resultado para mostrar el cambio.
   Future<SaleResult?> charge() async {
     if (!canCharge) {
-      _events.add(PosEvent(PosEventType.error, 'Recibido insuficiente.'));
+      _events.add(
+        PosEvent(
+          PosEventType.error,
+          isCash ? 'Recibido insuficiente.' : 'Agrega artículos a la venta.',
+        ),
+      );
       return null;
     }
 
@@ -338,13 +371,18 @@ class PosController extends ChangeNotifier {
     try {
       final result = await _db.completeSale(
         items: List.of(_items),
-        paidCents: _receivedCents!,
+        // En tarjeta/transferencia el cobro es exacto (sin cambio).
+        paidCents: isCash ? _receivedCents! : totalCents,
+        paymentMethod: _paymentMethod,
+        paymentReference: _paymentReference,
         lineAmounts: lineAmounts,
         enforceStockLimit: strictStockBlocking,
       );
       _items.clear();
       _receivedCents = null;
       _selectedIndex = null;
+      _paymentMethod = PaymentMethod.cash;
+      _paymentReference = '';
       notifyListeners();
       return result;
     } catch (error) {

@@ -2,6 +2,28 @@ enum StockStatus { outOfStock, low, available }
 
 enum TaxMode { included, added }
 
+/// Forma de pago de una venta. **Solo el efectivo** entra al saldo del cajón;
+/// tarjeta y transferencia se registran pero no suman al dinero en caja.
+enum PaymentMethod {
+  cash,
+  card,
+  transfer;
+
+  String get label => switch (this) {
+    PaymentMethod.cash => 'Efectivo',
+    PaymentMethod.card => 'Tarjeta',
+    PaymentMethod.transfer => 'Transferencia',
+  };
+
+  /// Métodos que se cobran fuera del POS (terminal / banco) y no dan cambio.
+  bool get isElectronic => this != PaymentMethod.cash;
+
+  static PaymentMethod fromName(String? name) => PaymentMethod.values.firstWhere(
+    (method) => method.name == name,
+    orElse: () => PaymentMethod.cash,
+  );
+}
+
 /// Método configurado para abrir físicamente el cajón de dinero ("No venta").
 enum CashDrawerMethod {
   none,
@@ -497,6 +519,8 @@ class Sale {
     this.returns = const [],
     int? subtotalCents,
     this.taxCents = 0,
+    this.paymentMethod = PaymentMethod.cash,
+    this.paymentReference,
   }) : _subtotalCents = subtotalCents;
 
   final int? id;
@@ -511,6 +535,12 @@ class Sale {
   final List<SaleReturn> returns;
   final int taxCents;
   final int? _subtotalCents;
+
+  /// Forma de pago con la que se cobró la venta (efectivo/tarjeta/transferencia).
+  final PaymentMethod paymentMethod;
+
+  /// Folio o últimos dígitos de la operación (opcional, tarjeta/transferencia).
+  final String? paymentReference;
 
   int get subtotalCents =>
       _subtotalCents ??
@@ -527,6 +557,8 @@ class Sale {
     'refunded_cents': refundedCents,
     'subtotal_cents': subtotalCents,
     'tax_cents': taxCents,
+    'payment_method': paymentMethod.name,
+    'payment_reference': paymentReference,
   };
 
   factory Sale.fromMap(
@@ -551,6 +583,8 @@ class Sale {
     returns: returns,
     subtotalCents: map['subtotal_cents'] as int?,
     taxCents: map['tax_cents'] as int? ?? 0,
+    paymentMethod: PaymentMethod.fromName(map['payment_method'] as String?),
+    paymentReference: map['payment_reference'] as String?,
   );
 }
 

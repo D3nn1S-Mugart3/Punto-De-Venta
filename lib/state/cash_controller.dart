@@ -16,6 +16,7 @@ class CashController extends ChangeNotifier {
   List<CashTransaction> _transactions = [];
   CashSession? _activeSession;
   List<CashSession> _sessions = [];
+  Map<PaymentMethod, int> _salesByPaymentMethod = const {};
   bool _loading = false;
   Future<void>? _pendingRefresh;
   int _refreshGeneration = 0;
@@ -26,6 +27,13 @@ class CashController extends ChangeNotifier {
   List<CashTransaction> get transactions => List.unmodifiable(_transactions);
   CashSession? get activeSession => _activeSession;
   List<CashSession> get sessions => List.unmodifiable(_sessions);
+
+  /// Total vendido en el turno abierto por forma de pago (efectivo, tarjeta,
+  /// transferencia). El efectivo esperado en el cajón es [balanceCents].
+  Map<PaymentMethod, int> get salesByPaymentMethod => _salesByPaymentMethod;
+
+  int get salesTotalCents =>
+      _salesByPaymentMethod.values.fold(0, (sum, value) => sum + value);
 
   void _onDataChanged() {
     if (_disposed) return;
@@ -46,10 +54,15 @@ class CashController extends ChangeNotifier {
       if (_disposed || generation != _refreshGeneration) return;
       final sessions = await _repository.getSessions();
       if (_disposed || generation != _refreshGeneration) return;
+      final salesByPaymentMethod = activeSession == null
+          ? const <PaymentMethod, int>{}
+          : await _repository.salesTotalsByPaymentMethod(activeSession.id);
+      if (_disposed || generation != _refreshGeneration) return;
       _balanceCents = balance;
       _transactions = transactions;
       _activeSession = activeSession;
       _sessions = sessions;
+      _salesByPaymentMethod = salesByPaymentMethod;
     } catch (error) {
       if (!_disposed) rethrow;
     } finally {

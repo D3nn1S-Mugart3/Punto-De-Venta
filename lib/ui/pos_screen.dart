@@ -36,6 +36,7 @@ class _PosScreenState extends State<PosScreen> {
   final FocusNode _scanFocus = FocusNode();
   final TextEditingController _receivedText = TextEditingController();
   final FocusNode _receivedFocus = FocusNode();
+  final TextEditingController _referenceText = TextEditingController();
   StreamSubscription<PosEvent>? _eventSub;
   late final UsbScanService _usb;
   List<Product> _barcodeSuggestions = [];
@@ -74,6 +75,7 @@ class _PosScreenState extends State<PosScreen> {
     _scanFocus.dispose();
     _receivedText.dispose();
     _receivedFocus.dispose();
+    _referenceText.dispose();
     super.dispose();
   }
 
@@ -205,12 +207,20 @@ class _PosScreenState extends State<PosScreen> {
     final result = await pos.charge();
     if (!mounted || result == null) return;
     _receivedText.clear();
-    unawaited(_printTicket(messenger, result.saleId));
+    _referenceText.clear();
+    final ticketPath = await _printTicket(messenger, result.saleId);
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (_) => _ChangeDialog(
         totalCents: result.totalCents,
+        paidCents: result.paidCents,
         changeCents: result.changeCents,
+        paymentMethod: result.paymentMethod,
+        paymentReference: result.paymentReference,
+        onPrint: ticketPath == null
+            ? () => _printTicket(messenger, result.saleId)
+            : () => openTicket(ticketPath),
       ),
     );
     _requestScanFocus();
@@ -340,14 +350,15 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
-  Future<void> _printTicket(
+  /// Genera y abre el ticket; devuelve la ruta del PDF (o null si falló).
+  Future<String?> _printTicket(
     ScaffoldMessengerState messenger,
     int saleId,
   ) async {
     try {
       final settings = context.read<BusinessSettingsController>().settings;
       final sale = await context.read<SaleRepository>().byId(saleId);
-      if (sale == null) return;
+      if (sale == null) return null;
       final path = await saveSaleTicket(sale, settings: settings);
       await openTicket(path);
       messenger.showSnackBar(
@@ -356,6 +367,7 @@ class _PosScreenState extends State<PosScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+      return path;
     } catch (error) {
       messenger.showSnackBar(
         SnackBar(
@@ -363,6 +375,7 @@ class _PosScreenState extends State<PosScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+      return null;
     }
   }
 
@@ -1067,45 +1080,92 @@ class _PosScreenState extends State<PosScreen> {
               _summaryRow(theme, 'Impuesto', pos.taxCents, settings),
             ],
             const Divider(height: 24),
-            Text('Recibido', style: theme.textTheme.labelLarge),
+            Text('Forma de pago', style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),
-            _moneyQuickGrid(theme: theme, pos: pos, settings: settings),
-            const SizedBox(height: 8),
-            AmountField(
-              controller: _receivedText,
-              focusNode: _receivedFocus,
-              label: 'Monto recibido',
-              prefix: const Icon(Icons.payments_outlined),
-              onChanged: pos.setReceivedFromText,
-              onEnter: _chargeFromField,
-              suffix: IconButton(
-                tooltip: 'Borrar monto',
-                onPressed: _clearReceived,
-                icon: const Icon(Icons.clear),
+            _paymentMethodSelector(theme: theme, pos: pos),
+            const SizedBox(height: 12),
+            if (pos.isCash) ...[
+              Text('Recibido', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 8),
+              _moneyQuickGrid(theme: theme, pos: pos, settings: settings),
+              const SizedBox(height: 8),
+              AmountField(
+                controller: _receivedText,
+                focusNode: _receivedFocus,
+                label: 'Monto recibido',
+                prefix: const Icon(Icons.payments_outlined),
+                onChanged: pos.setReceivedFromText,
+                onEnter: _chargeFromField,
+                suffix: IconButton(
+                  tooltip: 'Borrar monto',
+                  onPressed: _clearReceived,
+                  icon: const Icon(Icons.clear),
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Text('CAMBIO', style: theme.textTheme.labelLarge),
-            const SizedBox(height: 4),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              child: _changeText(
-                theme: theme,
-                pos: pos,
-                received: received,
-                change: change,
+              const SizedBox(height: 16),
+              Text('CAMBIO', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 4),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: _changeText(
+                  theme: theme,
+                  pos: pos,
+                  received: received,
+                  change: change,
+                ),
               ),
-            ),
-            if (received != null && change < 0)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Faltan ${formatCents(-change)}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
+              if (received != null && change < 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Faltan ${formatCents(-change)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+            ] else ...[
+              TextField(
+                controller: _referenceText,
+                onChanged: pos.setPaymentReference,
+                decoration: InputDecoration(
+                  labelText: 'Referencia / últimos dígitos (opcional)',
+                  prefixIcon: Icon(
+                    pos.paymentMethod == PaymentMethod.card
+                        ? Icons.credit_card
+                        : Icons.account_balance_outlined,
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              Text(
+                pos.paymentMethod == PaymentMethod.card
+                    ? 'Cobra en la terminal y confirma aquí cuando salga '
+                          'aprobado.'
+                    : 'Verifica que el depósito llegó y confirma aquí.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Total a cobrar',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  Text(
+                    formatCents(pos.totalCents, settings: settings),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 20),
             if (!hasOpenCashSession)
               Padding(
@@ -1171,6 +1231,38 @@ class _PosScreenState extends State<PosScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _paymentMethodSelector({
+    required ThemeData theme,
+    required PosController pos,
+  }) {
+    return SegmentedButton<PaymentMethod>(
+      segments: const [
+        ButtonSegment(
+          value: PaymentMethod.cash,
+          icon: Icon(Icons.payments_outlined),
+          label: Text('Efectivo'),
+        ),
+        ButtonSegment(
+          value: PaymentMethod.card,
+          icon: Icon(Icons.credit_card),
+          label: Text('Tarjeta'),
+        ),
+        ButtonSegment(
+          value: PaymentMethod.transfer,
+          icon: Icon(Icons.account_balance_outlined),
+          label: Text('Transfer.'),
+        ),
+      ],
+      selected: {pos.paymentMethod},
+      showSelectedIcon: false,
+      onSelectionChanged: (selection) {
+        pos.setPaymentMethod(selection.first);
+        _receivedText.clear();
+        _requestScanFocus();
+      },
     );
   }
 
@@ -1297,46 +1389,89 @@ class _Header extends StatelessWidget {
 }
 
 class _ChangeDialog extends StatelessWidget {
-  const _ChangeDialog({required this.totalCents, required this.changeCents});
+  const _ChangeDialog({
+    required this.totalCents,
+    required this.paidCents,
+    required this.changeCents,
+    required this.paymentMethod,
+    required this.paymentReference,
+    required this.onPrint,
+  });
 
   final int totalCents;
+  final int paidCents;
   final int changeCents;
+  final PaymentMethod paymentMethod;
+  final String? paymentReference;
+  final Future<void> Function() onPrint;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final reference = paymentReference?.trim() ?? '';
     return AlertDialog(
       icon: const Icon(Icons.check_circle, size: 56, color: AppColors.success),
       title: const Text('Venta completada'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Total: ${formatCents(totalCents)}',
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'CAMBIO A ENTREGAR',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: theme.colorScheme.outline,
+          _row(theme, 'Total', formatCents(totalCents)),
+          _row(theme, 'Forma de pago', paymentMethod.label),
+          if (reference.isNotEmpty) _row(theme, 'Referencia', reference),
+          if (paymentMethod == PaymentMethod.cash)
+            _row(theme, 'Recibido', formatCents(paidCents)),
+          if (paymentMethod == PaymentMethod.cash) ...[
+            const SizedBox(height: 12),
+            Text(
+              'CAMBIO A ENTREGAR',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
             ),
-          ),
-          Text(
-            formatCents(changeCents),
-            style: theme.textTheme.displayMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: AppColors.success,
+            Text(
+              formatCents(changeCents),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.displayMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: AppColors.success,
+              ),
             ),
-          ),
+          ] else ...[
+            const SizedBox(height: 12),
+            Text(
+              'Cobro registrado con ${paymentMethod.label.toLowerCase()}.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ],
         ],
       ),
       actions: [
+        OutlinedButton.icon(
+          onPressed: () => onPrint(),
+          icon: const Icon(Icons.print_outlined),
+          label: const Text('Imprimir ticket'),
+        ),
         FilledButton(
+          autofocus: true,
           onPressed: () => Navigator.pop(context),
           child: const Text('Nueva venta'),
         ),
       ],
     );
   }
+
+  Widget _row(ThemeData theme, String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      children: [
+        Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+      ],
+    ),
+  );
 }

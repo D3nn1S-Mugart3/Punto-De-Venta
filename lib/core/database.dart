@@ -16,16 +16,24 @@ class SaleResult {
     required this.subtotalCents,
     required this.taxCents,
     required this.totalCents,
+    required this.paidCents,
     required this.changeCents,
     required this.balanceAfterCents,
+    required this.paymentMethod,
+    this.paymentReference,
   });
 
   final int saleId;
   final int subtotalCents;
   final int taxCents;
   final int totalCents;
+  final int paidCents;
   final int changeCents;
   final int balanceAfterCents;
+  final PaymentMethod paymentMethod;
+
+  /// Folio o últimos dígitos anotados en tarjeta/transferencia.
+  final String? paymentReference;
 }
 
 class AppDataChanges extends ChangeNotifier {
@@ -34,7 +42,7 @@ class AppDataChanges extends ChangeNotifier {
 
 /// Acceso centralizado a SQLite (FFI para escritorio).
 class AppDatabase {
-  static const schemaVersion = 9;
+  static const schemaVersion = 10;
 
   /// Credenciales del usuario administrador creado en la primera ejecución.
   static const defaultAdminUsername = 'admin';
@@ -240,6 +248,18 @@ class AppDatabase {
       );
       await _createDepartmentsTable(db);
     }
+    if (oldVersion < 10) {
+      // Formas de pago: solo el efectivo suma al cajón. Las ventas existentes
+      // quedan como efectivo y sin turno asociado.
+      await _addColumnIfMissing(
+        db,
+        'sales',
+        'payment_method',
+        "TEXT NOT NULL DEFAULT 'cash'",
+      );
+      await _addColumnIfMissing(db, 'sales', 'payment_reference', 'TEXT');
+      await _addColumnIfMissing(db, 'sales', 'session_id', 'INTEGER');
+    }
   }
 
   /// Marca `isConfigured` en la configuración guardada, si ya existía.
@@ -324,7 +344,10 @@ class AppDatabase {
         cancellation_reason TEXT,
         refunded_cents INTEGER NOT NULL DEFAULT 0,
         subtotal_cents INTEGER NOT NULL DEFAULT 0,
-        tax_cents INTEGER NOT NULL DEFAULT 0
+        tax_cents INTEGER NOT NULL DEFAULT 0,
+        payment_method TEXT NOT NULL DEFAULT 'cash',
+        payment_reference TEXT,
+        session_id INTEGER
       )
     ''');
 
@@ -542,9 +565,16 @@ class AppDatabase {
 
   /// Registra una venta de forma atómica: guarda la venta y sus artículos,
   /// descuenta existencias y suma el efectivo al cajón.
+  ///
+  /// Con [PaymentMethod.cash] el efectivo recibido debe alcanzar el total y el
+  /// sobrante es el cambio; el importe entra al saldo del cajón. Con tarjeta o
+  /// transferencia el cobro ocurre fuera del POS: se registra el total exacto
+  /// (sin cambio) y **no** se modifica el saldo del cajón.
   Future<SaleResult> completeSale({
     required List<CartItem> items,
     required int paidCents,
+    PaymentMethod paymentMethod = PaymentMethod.cash,
+    String? paymentReference,
     List<SaleLineAmounts>? lineAmounts,
     bool enforceStockLimit = true,
   }) async {
@@ -582,10 +612,15 @@ class AppDatabase {
       0,
       (sum, amount) => sum + amount.totalCents,
     );
-    final changeCents = paidCents - totalCents;
+    final isCash = paymentMethod == PaymentMethod.cash;
+    // En tarjeta/transferencia el cobro ocurre fuera del POS: se registra el
+    // total exacto y no hay cambio.
+    final receivedCents = isCash ? paidCents : totalCents;
+    final changeCents = receivedCents - totalCents;
     if (changeCents < 0) {
       throw ArgumentError('Recibido insuficiente ($totalCents > $paidCents)');
     }
+    final reference = (paymentReference ?? '').trim();
     final now = DateTime.now().toIso8601String();
 
     final result = await db.transaction((txn) async {
@@ -603,10 +638,13 @@ class AppDatabase {
       final saleId = await txn.insert('sales', {
         'created_at': now,
         'total_cents': totalCents,
-        'paid_cents': paidCents,
+        'paid_cents': receivedCents,
         'change_cents': changeCents,
         'subtotal_cents': subtotalCents,
         'tax_cents': taxCents,
+        'payment_method': paymentMethod.name,
+        'payment_reference': reference.isEmpty ? null : reference,
+        'session_id': sessionId,
       });
 
       for (var index = 0; index < items.length; index++) {
@@ -683,29 +721,35 @@ class AppDatabase {
       }
 
       final previous = await readCashBalance(txn);
-      final balanceAfter = previous + totalCents;
+      // Solo el efectivo entra al cajón; tarjeta/transferencia no lo modifican.
+      final balanceAfter = isCash ? previous + totalCents : previous;
 
-      await txn.insert('cash_transactions', {
-        'created_at': now,
-        'kind': 'venta',
-        'amount_cents': totalCents,
-        'balance_after_cents': balanceAfter,
-        'note': 'Venta #$saleId',
-        'session_id': sessionId,
-      });
+      if (isCash) {
+        await txn.insert('cash_transactions', {
+          'created_at': now,
+          'kind': 'venta',
+          'amount_cents': totalCents,
+          'balance_after_cents': balanceAfter,
+          'note': 'Venta #$saleId',
+          'session_id': sessionId,
+        });
 
-      await txn.insert('meta', {
-        'key': 'cash_balance',
-        'value': '$balanceAfter',
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('meta', {
+          'key': 'cash_balance',
+          'value': '$balanceAfter',
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
 
       return SaleResult(
         saleId: saleId,
         subtotalCents: subtotalCents,
         taxCents: taxCents,
         totalCents: totalCents,
+        paidCents: receivedCents,
         changeCents: changeCents,
         balanceAfterCents: balanceAfter,
+        paymentMethod: paymentMethod,
+        paymentReference: reference.isEmpty ? null : reference,
       );
     });
     notifyDataChanged();

@@ -84,7 +84,11 @@ class _CashScreenState extends State<CashScreen> {
                       ),
                     ),
                   if (isClose) ...[
-                    _closeSummary(controller.balanceCents, amountText.text),
+                    _closeSummary(
+                      Theme.of(dialogContext),
+                      controller,
+                      amountText.text,
+                    ),
                     const SizedBox(height: 12),
                   ],
                   AmountField(
@@ -130,19 +134,25 @@ class _CashScreenState extends State<CashScreen> {
     noteText.dispose();
   }
 
-  Widget _closeSummary(int expectedCents, String countedText) {
+  Widget _closeSummary(
+    ThemeData theme,
+    CashController cash,
+    String countedText,
+  ) {
+    final expectedCents = cash.balanceCents;
     final countedCents = pesitosToCents(countedText);
     final differenceCents = countedCents == null
         ? null
         : countedCents - expectedCents;
     final differenceColor = differenceCents == null || differenceCents == 0
         ? AppColors.success
-        : Theme.of(context).colorScheme.error;
+        : theme.colorScheme.error;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _summaryRow('Saldo esperado', expectedCents),
+        _summaryRow('Efectivo esperado en cajón', expectedCents),
+        ..._methodBreakdown(theme, cash.salesByPaymentMethod),
         if (countedCents != null) ...[
           const SizedBox(height: 6),
           _summaryRow('Efectivo contado', countedCents),
@@ -176,6 +186,70 @@ class _CashScreenState extends State<CashScreen> {
       ),
     ],
   );
+
+  /// Filas del desglose de ventas por forma de pago del turno abierto.
+  List<Widget> _methodBreakdown(
+    ThemeData theme,
+    Map<PaymentMethod, int> totals,
+  ) {
+    final entries = [
+      for (final method in PaymentMethod.values)
+        if ((totals[method] ?? 0) > 0) MapEntry(method, totals[method]!),
+    ];
+    if (entries.isEmpty) {
+      return [
+        Text(
+          'Sin ventas registradas en este turno.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.outline,
+          ),
+        ),
+      ];
+    }
+    return [
+      for (final entry in entries)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Ventas en ${entry.key.label.toLowerCase()}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              Text(
+                formatCents(entry.value),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Total vendido',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Text(
+              formatCents(totals.values.fold(0, (sum, value) => sum + value)),
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -340,9 +414,18 @@ class _CashScreenState extends State<CashScreen> {
               runSpacing: 4,
               children: [
                 Text('Fondo inicial: ${formatCents(session.openingCents)}'),
-                Text('Saldo esperado: ${formatCents(cash.balanceCents)}'),
+                Text(
+                  'Efectivo esperado en cajón: ${formatCents(cash.balanceCents)}',
+                ),
               ],
             ),
+            const SizedBox(height: 10),
+            Text(
+              'Ventas del turno por forma de pago',
+              style: theme.textTheme.labelLarge,
+            ),
+            const SizedBox(height: 4),
+            ..._methodBreakdown(theme, cash.salesByPaymentMethod),
           ] else ...[
             const SizedBox(height: 4),
             Text(

@@ -848,6 +848,26 @@ class CashRepository {
     return rows.map(CashSession.fromMap).toList();
   }
 
+  /// Total vendido por forma de pago en el turno [sessionId] (sin canceladas).
+  /// Sirve para el corte de caja: el efectivo esperado en el cajón se muestra
+  /// por separado con [getBalance].
+  Future<Map<PaymentMethod, int>> salesTotalsByPaymentMethod(
+    int sessionId,
+  ) async {
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT payment_method, SUM(total_cents) AS total FROM sales '
+      'WHERE session_id = ? AND status != ? GROUP BY payment_method',
+      [sessionId, SaleStatus.cancelled.name],
+    );
+    final totals = <PaymentMethod, int>{};
+    for (final row in rows) {
+      totals[PaymentMethod.fromName(row['payment_method'] as String?)] =
+          (row['total'] as int?) ?? 0;
+    }
+    return totals;
+  }
+
   Future<CashSession> closeRegister(int countedCents) async {
     if (countedCents < 0) {
       throw ArgumentError.value(

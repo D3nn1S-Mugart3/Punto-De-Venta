@@ -57,7 +57,12 @@ Actualizado: 2 de diciembre de 2026
 - Al agregar o aumentar un producto cuya cantidad supera la existencia, la venta **avisa sin bloquear** (aviso naranja "Atención: … solo tiene N disponibles y se venderán M") y permite continuar; la existencia puede quedar en negativo. Con el interruptor **"Bloqueo estricto de existencias"** activado en **Ajustes → Inventario** (apagado por defecto), la venta sí impide cobrar más piezas que las disponibles.
 - En el cobro (`completeSale`) el descuento de existencias ocurre solo si el producto tiene `uses_inventory = true`; con bloqueo estricto la venta falla y se revierte si no alcanza la existencia, y sin bloqueo se descuenta igual aunque la existencia quede negativa. El detalle de cada venta sigue guardando el `unit_cost_cents` vigente.
 - Nota de alcance: las cantidades de los productos **a granel** siguen siendo enteras por ahora (se pospuso el granel decimal para evitar una migración amplia del esquema); el selector "Se vende: A granel" ya existe en el producto pero la venta todavía captura piezas enteras.
-- Validación automatizada más reciente: `flutter analyze` no reporta errores (solo el aviso de deprecación de `package:flutter/material.dart` presente en todo el proyecto) y las 57 pruebas pasan (incluye precios/mayoreo/descuento de inventario y el aviso vs. bloqueo de existencias en `test/product_pricing_test.dart`, la migración v1→v9 en `test/integration_test.dart` y los filtros de catálogo en `test/widget_test.dart`).
+- **Formas de pago (esquema v10):** cada venta guarda su método — **Efectivo**, **Tarjeta** o **Transferencia** — en `sales.payment_method`, con una referencia opcional (`payment_reference`) para tarjeta/transferencia. **Solo el efectivo** suma al saldo del cajón y al "En caja"; tarjeta y transferencia se cobran fuera del POS y se registran como cobro exacto (sin cambio). Las ventas existentes migran como efectivo. No hay integración con APIs de pago: el POS solo registra el método.
+- **Cobro por método (Venta):** con Efectivo se muestran los billetes y el "Monto recibido" (con el cambio); con Tarjeta/Transferencia se ocultan y solo se captura la "Referencia / últimos dígitos (opcional)", quedando COBRAR habilitado al instante (el recibido equivale al total).
+- **Confirmación post-cobro:** al cobrar se abre un resumen con Total, Forma de pago, Referencia (si la hay), Recibido y Cambio (solo en efectivo) y los botones **Imprimir ticket** y **Nueva venta**.
+- **Corte de caja por forma de pago:** la vista de **Caja** y el **cierre de turno** muestran las ventas desglosadas por método ("Ventas en Efectivo/Tarjeta/Transferencia" + "Total vendido") y el "Efectivo esperado en cajón" por separado.
+- El **ticket PDF** y el **Historial** muestran la forma de pago y la referencia; en efectivo, además, el recibido y el cambio.
+- Validación automatizada más reciente: `flutter analyze` no reporta errores (solo el aviso de deprecación de `package:flutter/material.dart` presente en todo el proyecto) y las 62 pruebas pasan (incluye precios/mayoreo/descuento de inventario y el aviso vs. bloqueo de existencias en `test/product_pricing_test.dart`, la migración v1→v10 y las formas de pago de la Fase 2 en `test/integration_test.dart`, y los filtros de catálogo en `test/widget_test.dart`).
 
 ## Pasos de "costos, granel y departamentos": qué falta
 
@@ -75,7 +80,7 @@ Los pasos 1 (modelo y migración), 2 (formulario de producto), 3 (lista de Produ
 
 ### Operación diaria
 
-- **Métodos de pago adicionales** y pagos combinados si el negocio los requiere.
+- **Métodos de pago:** ya están **Efectivo**, **Tarjeta** y **Transferencia** (un solo método por venta, ver arriba). Quedan para después: **pagos mixtos** (varios métodos en una venta), **pago en dólares con tipo de cambio**, **comisión de tarjeta** y **crédito a clientes**.
 - **Descuentos** por producto o por venta, conservando el detalle en el historial y el ticket.
 - **Reportes** de ventas por fecha y productos más vendidos. El costo de compra ya se registra por producto y por venta (`unit_cost_cents`), pero todavía faltan los reportes de utilidad y valor del inventario.
 - **Cuentas por pagar a proveedores.** Las entradas guardan proveedor y costo unitario, pero aún no registran pagos, saldo pendiente ni vencimientos.
