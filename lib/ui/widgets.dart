@@ -8,6 +8,7 @@ class AmountField extends StatelessWidget {
   const AmountField({
     super.key,
     required this.controller,
+    this.focusNode,
     this.onChanged,
     this.autofocus = false,
     this.label = 'Monto',
@@ -20,6 +21,7 @@ class AmountField extends StatelessWidget {
   });
 
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final ValueChanged<String>? onChanged;
   final bool autofocus;
   final String label;
@@ -34,6 +36,7 @@ class AmountField extends StatelessWidget {
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
+      focusNode: focusNode,
       autofocus: autofocus,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       inputFormatters: const [],

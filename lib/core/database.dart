@@ -538,32 +538,37 @@ class AppDatabase {
       for (var index = 0; index < items.length; index++) {
         final item = items[index];
         final amount = amounts[index];
-        if (item.quantity < 1 || item.product.id == null) {
+        if (item.quantity < 1) {
           throw StateError('El artículo ${item.product.name} no es válido.');
         }
-        final updatedRows = await txn.rawUpdate(
-          'UPDATE products SET stock = stock - ? '
-          'WHERE id = ? AND stock >= ?',
-          [item.quantity, item.product.id, item.quantity],
-        );
-        if (updatedRows != 1) {
-          final rows = await txn.query(
-            'products',
-            columns: ['stock'],
-            where: 'id = ?',
-            whereArgs: [item.product.id],
-            limit: 1,
+        // Las líneas "Varios" (sin producto de catálogo) se guardan en la venta
+        // pero no descuentan existencias ni generan movimiento de inventario.
+        final productId = item.product.id;
+        if (productId != null) {
+          final updatedRows = await txn.rawUpdate(
+            'UPDATE products SET stock = stock - ? '
+            'WHERE id = ? AND stock >= ?',
+            [item.quantity, productId, item.quantity],
           );
-          final available = rows.isEmpty ? 0 : rows.first['stock'] as int;
-          throw StateError(
-            'Existencias insuficientes de ${item.product.name}. '
-            'Disponibles: $available; solicitadas: ${item.quantity}.',
-          );
+          if (updatedRows != 1) {
+            final rows = await txn.query(
+              'products',
+              columns: ['stock'],
+              where: 'id = ?',
+              whereArgs: [productId],
+              limit: 1,
+            );
+            final available = rows.isEmpty ? 0 : rows.first['stock'] as int;
+            throw StateError(
+              'Existencias insuficientes de ${item.product.name}. '
+              'Disponibles: $available; solicitadas: ${item.quantity}.',
+            );
+          }
         }
         await txn.insert('sale_items', {
           'sale_id': saleId,
-          'product_id': item.product.id,
-          'barcode': item.product.barcode,
+          'product_id': productId,
+          'barcode': productId == null ? null : item.product.barcode,
           'name': item.product.name,
           'price_cents': item.product.priceCents,
           'quantity': item.quantity,
@@ -571,17 +576,18 @@ class AppDatabase {
           'tax_cents': amount.taxCents,
           'total_cents': amount.totalCents,
         });
+        if (productId == null) continue;
         final productRows = await txn.query(
           'products',
           columns: ['stock'],
           where: 'id = ?',
-          whereArgs: [item.product.id],
+          whereArgs: [productId],
           limit: 1,
         );
         await txn.insert('inventory_movements', {
           'created_at': now,
           'kind': InventoryMovementKind.sale.name,
-          'product_id': item.product.id,
+          'product_id': productId,
           'product_name': item.product.name,
           'barcode': item.product.barcode,
           'quantity_delta': -item.quantity,

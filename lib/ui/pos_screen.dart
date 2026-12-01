@@ -35,10 +35,12 @@ class _PosScreenState extends State<PosScreen> {
   final TextEditingController _barcodeController = TextEditingController();
   final FocusNode _scanFocus = FocusNode();
   final TextEditingController _receivedText = TextEditingController();
+  final FocusNode _receivedFocus = FocusNode();
   StreamSubscription<PosEvent>? _eventSub;
   late final UsbScanService _usb;
   List<Product> _barcodeSuggestions = [];
   int _suggestionGeneration = 0;
+  int _suggestionIndex = 0;
 
   @override
   void initState() {
@@ -71,6 +73,7 @@ class _PosScreenState extends State<PosScreen> {
     _barcodeController.dispose();
     _scanFocus.dispose();
     _receivedText.dispose();
+    _receivedFocus.dispose();
     super.dispose();
   }
 
@@ -103,8 +106,11 @@ class _PosScreenState extends State<PosScreen> {
     final pos = context.read<PosController>();
     _suggestionGeneration++;
     _barcodeController.clear();
-    if (mounted && _barcodeSuggestions.isNotEmpty) {
-      setState(() => _barcodeSuggestions = []);
+    if (mounted && (_barcodeSuggestions.isNotEmpty || _suggestionIndex != 0)) {
+      setState(() {
+        _barcodeSuggestions = [];
+        _suggestionIndex = 0;
+      });
     }
     await pos.addBarcode(code);
     if (mounted) _requestScanFocus();
@@ -114,27 +120,46 @@ class _PosScreenState extends State<PosScreen> {
     final query = value.trim();
     final generation = ++_suggestionGeneration;
     if (query.isEmpty) {
-      setState(() => _barcodeSuggestions = []);
+      setState(() {
+        _barcodeSuggestions = [];
+        _suggestionIndex = 0;
+      });
       return;
     }
+    if (_suggestionIndex != 0) setState(() => _suggestionIndex = 0);
     unawaited(_loadBarcodeSuggestions(query, generation));
   }
 
   Future<void> _loadBarcodeSuggestions(String query, int generation) async {
     try {
-      final suggestions = await context
-          .read<ProductRepository>()
-          .byBarcodePrefix(query);
+      final suggestions = await context.read<ProductRepository>().search(query);
       if (!mounted || generation != _suggestionGeneration) return;
-      setState(() => _barcodeSuggestions = suggestions);
+      setState(() {
+        _barcodeSuggestions = suggestions;
+        if (_suggestionIndex >= suggestions.length) _suggestionIndex = 0;
+      });
     } catch (_) {
       if (!mounted || generation != _suggestionGeneration) return;
-      setState(() => _barcodeSuggestions = []);
+      setState(() {
+        _barcodeSuggestions = [];
+        _suggestionIndex = 0;
+      });
     }
   }
 
   Future<void> _selectBarcodeSuggestion(Product product) =>
       _handleCode(product.barcode);
+
+  /// Enter en el campo principal: agrega la sugerencia resaltada o, si no hay
+  /// lista abierta, el código tecleado/escaneado.
+  void _submitBarcode() {
+    if (_barcodeSuggestions.isNotEmpty) {
+      final index = _suggestionIndex.clamp(0, _barcodeSuggestions.length - 1);
+      unawaited(_selectBarcodeSuggestion(_barcodeSuggestions[index]));
+      return;
+    }
+    unawaited(_handleCode(_barcodeController.text));
+  }
 
   Future<void> _openCamara() async {
     _usb.onBarcode = null;
@@ -365,6 +390,202 @@ class _PosScreenState extends State<PosScreen> {
     _requestScanFocus();
   }
 
+  // ---- Atajos de teclado ----
+
+  /// ↓: navega las sugerencias si están abiertas; si no, baja la selección.
+  void _handleArrowDown() {
+    if (_barcodeSuggestions.isNotEmpty) {
+      setState(() {
+        _suggestionIndex = (_suggestionIndex + 1).clamp(
+          0,
+          _barcodeSuggestions.length - 1,
+        );
+      });
+      return;
+    }
+    context.read<PosController>().selectNext();
+  }
+
+  /// ↑: navega las sugerencias si están abiertas; si no, sube la selección.
+  void _handleArrowUp() {
+    if (_barcodeSuggestions.isNotEmpty) {
+      setState(() {
+        _suggestionIndex = (_suggestionIndex - 1).clamp(
+          0,
+          _barcodeSuggestions.length - 1,
+        );
+      });
+      return;
+    }
+    context.read<PosController>().selectPrevious();
+  }
+
+  void _handleIncreaseSelected() =>
+      context.read<PosController>().incrementSelected();
+
+  void _handleDecreaseSelected() =>
+      context.read<PosController>().decrementSelected();
+
+  void _handleEscape() {
+    if (_receivedFocus.hasFocus && _receivedText.text.isNotEmpty) {
+      _clearReceived();
+      return;
+    }
+    _suggestionGeneration++;
+    if (_barcodeSuggestions.isNotEmpty || _barcodeController.text.isNotEmpty) {
+      _barcodeController.clear();
+      setState(() {
+        _barcodeSuggestions = [];
+        _suggestionIndex = 0;
+      });
+    }
+    _requestScanFocus();
+  }
+
+  /// Cobra al presionar Enter en "Monto recibido", si la venta es válida.
+  void _chargeFromField() {
+    final pos = context.read<PosController>();
+    final cash = context.read<CashController>();
+    final settings = context.read<BusinessSettingsController>().settings;
+    final ready =
+        pos.canCharge &&
+        (cash.activeSession != null || settings.autoOpenRegister);
+    if (ready) unawaited(_charge());
+  }
+
+  void _removeSelected() {
+    final index = context.read<PosController>().selectedIndex;
+    if (index == null) return;
+    _removeAtWithUndo(index);
+  }
+
+  /// Quita una línea y ofrece deshacerla desde un SnackBar.
+  void _removeAtWithUndo(int index) {
+    final pos = context.read<PosController>();
+    final removed = pos.removeItem(index);
+    if (removed == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Quitado: ${removed.product.name}'),
+          duration: const Duration(seconds: 4),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'Deshacer',
+            onPressed: () {
+              pos.restoreItem(index, removed);
+              _requestScanFocus();
+            },
+          ),
+        ),
+      );
+    _requestScanFocus();
+  }
+
+  /// Cobra un artículo no registrado (copias, impresiones, servicios).
+  Future<void> _openCustomItem() async {
+    final pos = context.read<PosController>();
+    final nameController = TextEditingController();
+    final priceController = TextEditingController();
+    final qtyController = TextEditingController(text: '1');
+    String? error;
+
+    final added = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            void submit() {
+              final name = nameController.text.trim();
+              final price = pesitosToCents(priceController.text);
+              final qty = int.tryParse(qtyController.text.trim());
+              if (name.isEmpty) {
+                setDialogState(() => error = 'Escribe una descripción.');
+                return;
+              }
+              if (price == null || price <= 0) {
+                setDialogState(() => error = 'Ingresa un precio válido.');
+                return;
+              }
+              if (qty == null || qty < 1) {
+                setDialogState(() => error = 'Ingresa una cantidad válida.');
+                return;
+              }
+              Navigator.pop(dialogContext, true);
+            }
+
+            return AlertDialog(
+              title: const Text('Artículo varios'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameController,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Descripción',
+                      hintText: 'Copias, impresión, etc.',
+                      prefixIcon: Icon(Icons.edit_note_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  AmountField(
+                    controller: priceController,
+                    label: 'Precio unitario',
+                    hint: '0.00',
+                    prefix: const Icon(Icons.attach_money),
+                    onEnter: submit,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: qtyController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Cantidad',
+                      prefixIcon: Icon(Icons.numbers),
+                    ),
+                  ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(dialogContext).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(onPressed: submit, child: const Text('Agregar')),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (added == true) {
+      pos.addCustomItem(
+        name: nameController.text,
+        priceCents: pesitosToCents(priceController.text) ?? 0,
+        quantity: int.tryParse(qtyController.text.trim()) ?? 1,
+      );
+    }
+    nameController.dispose();
+    priceController.dispose();
+    qtyController.dispose();
+    if (mounted) _requestScanFocus();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -380,6 +601,24 @@ class _PosScreenState extends State<PosScreen> {
         const SingleActivator(LogicalKeyboardKey.f4): _openCamara,
         if (isAdmin)
           const SingleActivator(LogicalKeyboardKey.f8): _openCashDrawer,
+        const SingleActivator(LogicalKeyboardKey.arrowDown): _handleArrowDown,
+        const SingleActivator(LogicalKeyboardKey.arrowUp): _handleArrowUp,
+        const SingleActivator(LogicalKeyboardKey.delete): _removeSelected,
+        const SingleActivator(LogicalKeyboardKey.add): _handleIncreaseSelected,
+        const SingleActivator(LogicalKeyboardKey.add, shift: true):
+            _handleIncreaseSelected,
+        const SingleActivator(LogicalKeyboardKey.numpadAdd):
+            _handleIncreaseSelected,
+        const SingleActivator(LogicalKeyboardKey.equal, shift: true):
+            _handleIncreaseSelected,
+        const SingleActivator(LogicalKeyboardKey.minus):
+            _handleDecreaseSelected,
+        const SingleActivator(LogicalKeyboardKey.numpadSubtract):
+            _handleDecreaseSelected,
+        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
+        const SingleActivator(LogicalKeyboardKey.insert): _openCustomItem,
+        const SingleActivator(LogicalKeyboardKey.keyP, control: true):
+            _openCustomItem,
       },
       child: Scaffold(
         backgroundColor: theme.colorScheme.surfaceContainerLowest,
@@ -443,7 +682,7 @@ class _PosScreenState extends State<PosScreen> {
                 textInputAction: TextInputAction.done,
                 style: const TextStyle(fontSize: 17, letterSpacing: 1.2),
                 decoration: InputDecoration(
-                  hintText: 'Escanear o teclear código de barras…',
+                  hintText: 'Escanear, buscar por nombre o teclear código…',
                   prefixIcon: const Icon(Icons.qr_code_scanner),
                   filled: true,
                   fillColor: theme.colorScheme.surface,
@@ -452,7 +691,7 @@ class _PosScreenState extends State<PosScreen> {
                   ),
                 ),
                 onChanged: _onBarcodeChanged,
-                onSubmitted: _handleCode,
+                onSubmitted: (_) => _submitBarcode(),
               ),
             ),
             const SizedBox(width: 8),
@@ -461,6 +700,13 @@ class _PosScreenState extends State<PosScreen> {
               iconSize: 26,
               onPressed: pos.selling ? null : _openCamara,
               icon: const Icon(Icons.photo_camera_outlined),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(
+              tooltip: 'Artículo varios: copias, servicios (Ctrl+P / Ins)',
+              iconSize: 26,
+              onPressed: pos.selling ? null : _openCustomItem,
+              icon: const Icon(Icons.edit_note_outlined),
             ),
             const SizedBox(width: 8),
             FilledButton.tonal(
@@ -475,35 +721,42 @@ class _PosScreenState extends State<PosScreen> {
           const SizedBox(height: 4),
           Container(
             constraints: const BoxConstraints(maxHeight: 260),
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: theme.colorScheme.surface,
               borderRadius: BorderRadius.circular(AppRadii.panel),
               border: Border.all(color: theme.colorScheme.outlineVariant),
             ),
-            child: ListView.separated(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              itemCount: _barcodeSuggestions.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final product = _barcodeSuggestions[index];
-                return ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.inventory_2_outlined),
-                  title: Text(
-                    product.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    'Código ${product.barcode} · Stock ${product.stock}',
-                  ),
-                  trailing: Text(formatCents(product.priceCents)),
-                  onTap: pos.selling
-                      ? null
-                      : () => _selectBarcodeSuggestion(product),
-                );
-              },
+            child: Material(
+              type: MaterialType.transparency,
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: _barcodeSuggestions.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final product = _barcodeSuggestions[index];
+                  return ListTile(
+                    dense: true,
+                    selected: index == _suggestionIndex,
+                    selectedTileColor: theme.colorScheme.primaryContainer
+                        .withValues(alpha: 0.4),
+                    leading: const Icon(Icons.inventory_2_outlined),
+                    title: Text(
+                      product.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      'Código ${product.barcode} · Stock ${product.stock}',
+                    ),
+                    trailing: Text(formatCents(product.priceCents)),
+                    onTap: pos.selling
+                        ? null
+                        : () => _selectBarcodeSuggestion(product),
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -577,11 +830,15 @@ class _PosScreenState extends State<PosScreen> {
   }) {
     final item = pos.items[index];
     final product = item.product;
+    final selected = pos.selectedIndex == index;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       child: Material(
-        color: Colors.transparent,
+        color: selected
+            ? theme.colorScheme.primaryContainer.withValues(alpha: 0.45)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadii.control),
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadii.control),
           onTap: () => _editQuantity(index),
@@ -634,7 +891,7 @@ class _PosScreenState extends State<PosScreen> {
                 ),
                 IconButton(
                   tooltip: 'Quitar',
-                  onPressed: () => pos.removeItem(index),
+                  onPressed: () => _removeAtWithUndo(index),
                   color: theme.colorScheme.error,
                   icon: const Icon(Icons.remove_circle_outline),
                 ),
@@ -662,7 +919,10 @@ class _PosScreenState extends State<PosScreen> {
         children: [
           IconButton(
             visualDensity: VisualDensity.compact,
-            onPressed: () => pos.decrement(index),
+            onPressed: () {
+              pos.decrement(index);
+              _requestScanFocus();
+            },
             icon: const Icon(Icons.remove),
           ),
           SizedBox(
@@ -675,7 +935,10 @@ class _PosScreenState extends State<PosScreen> {
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
-            onPressed: () => pos.increment(index),
+            onPressed: () {
+              pos.increment(index);
+              _requestScanFocus();
+            },
             icon: const Icon(Icons.add),
           ),
         ],
@@ -761,9 +1024,11 @@ class _PosScreenState extends State<PosScreen> {
             const SizedBox(height: 8),
             AmountField(
               controller: _receivedText,
+              focusNode: _receivedFocus,
               label: 'Monto recibido',
               prefix: const Icon(Icons.payments_outlined),
               onChanged: pos.setReceivedFromText,
+              onEnter: _chargeFromField,
               suffix: IconButton(
                 tooltip: 'Borrar monto',
                 onPressed: _clearReceived,

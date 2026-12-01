@@ -10,6 +10,7 @@ import 'package:punto_venta/scanner/usb_scan_service.dart';
 import 'package:punto_venta/state/cash_controller.dart';
 import 'package:punto_venta/state/business_settings_controller.dart';
 import 'package:punto_venta/state/pos_controller.dart';
+import 'package:punto_venta/state/session_controller.dart';
 import 'package:punto_venta/ui/pos_screen.dart';
 
 /// Regresión: el UsbScanService decide si intercepta una tecla según si un
@@ -45,7 +46,9 @@ void main() {
       repository: BusinessSettingsRepository(db),
     );
     final pos = PosController(db: db, products: products);
+    final sessionCtrl = SessionController();
     addTearDown(settingsCtrl.dispose);
+    addTearDown(sessionCtrl.dispose);
 
     await tester.pumpWidget(
       MultiProvider(
@@ -57,6 +60,7 @@ void main() {
           Provider.value(value: usb),
           ChangeNotifierProvider.value(value: cashCtrl),
           ChangeNotifierProvider.value(value: settingsCtrl),
+          ChangeNotifierProvider.value(value: sessionCtrl),
           ChangeNotifierProvider.value(value: pos),
         ],
         child: const MaterialApp(home: Scaffold(body: PosScreen())),

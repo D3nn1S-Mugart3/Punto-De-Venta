@@ -39,10 +39,14 @@ class PosController extends ChangeNotifier {
 
   int? _receivedCents;
   bool _selling = false;
+  int? _selectedIndex;
 
   List<CartItem> get items => List.unmodifiable(_items);
   int? get receivedCents => _receivedCents;
   bool get selling => _selling;
+
+  /// Índice de la línea resaltada para los atajos de teclado (↑/↓, ±, Supr).
+  int? get selectedIndex => _selectedIndex;
 
   int get itemCount => _items.fold(0, (sum, i) => sum + i.quantity);
 
@@ -186,10 +190,89 @@ class PosController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void removeItem(int index) {
-    if (index < 0 || index >= _items.length) return;
-    _items.removeAt(index);
+  // ---- Selección de línea (atajos de teclado) ----
+
+  void selectNext() {
+    if (_items.isEmpty) return;
+    final current = _selectedIndex;
+    _selectedIndex = current == null
+        ? 0
+        : (current + 1).clamp(0, _items.length - 1);
+    notifyListeners();
+  }
+
+  void selectPrevious() {
+    if (_items.isEmpty) return;
+    final current = _selectedIndex;
+    _selectedIndex = current == null
+        ? _items.length - 1
+        : (current - 1).clamp(0, _items.length - 1);
+    notifyListeners();
+  }
+
+  void incrementSelected() {
+    final index = _selectedIndex;
+    if (index == null) return;
+    increment(index);
+  }
+
+  void decrementSelected() {
+    final index = _selectedIndex;
+    if (index == null) return;
+    decrement(index);
+  }
+
+  void _clampSelection() {
+    if (_items.isEmpty) {
+      _selectedIndex = null;
+      return;
+    }
+    final selected = _selectedIndex;
+    if (selected == null) return;
+    if (selected >= _items.length) _selectedIndex = _items.length - 1;
+  }
+
+  /// Quita la línea [index] y la devuelve para poder restaurarla (deshacer).
+  CartItem? removeItem(int index) {
+    if (index < 0 || index >= _items.length) return null;
+    final removed = _items.removeAt(index);
     if (changeCents < 0) _receivedCents = null;
+    _clampSelection();
+    notifyListeners();
+    return removed;
+  }
+
+  /// Vuelve a insertar una línea quitada en la posición [index].
+  void restoreItem(int index, CartItem item) {
+    final position = index.clamp(0, _items.length);
+    _items.insert(position, item);
+    _selectedIndex = position;
+    notifyListeners();
+  }
+
+  /// Agrega un artículo libre ("Varios": copias, impresiones, servicios) que no
+  /// existe en el catálogo. Se guarda en el historial sin afectar existencias.
+  void addCustomItem({
+    required String name,
+    required int priceCents,
+    int quantity = 1,
+  }) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || priceCents <= 0 || quantity < 1) {
+      _events.add(
+        PosEvent(PosEventType.error, 'Datos del artículo incompletos.'),
+      );
+      return;
+    }
+    final product = Product(
+      barcode: '',
+      name: trimmed,
+      priceCents: priceCents,
+      createdAt: DateTime.now(),
+    );
+    _items.add(CartItem(product: product, quantity: quantity));
+    _selectedIndex = _items.length - 1;
+    _events.add(PosEvent(PosEventType.info, '$trimmed agregado.'));
     notifyListeners();
   }
 
@@ -208,6 +291,7 @@ class PosController extends ChangeNotifier {
   void clearCart() {
     _items.clear();
     _receivedCents = null;
+    _selectedIndex = null;
     notifyListeners();
   }
 
@@ -228,6 +312,7 @@ class PosController extends ChangeNotifier {
       );
       _items.clear();
       _receivedCents = null;
+      _selectedIndex = null;
       notifyListeners();
       return result;
     } catch (error) {

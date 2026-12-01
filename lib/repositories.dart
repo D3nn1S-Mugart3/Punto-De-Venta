@@ -55,6 +55,34 @@ class ProductRepository {
     return rows.map(Product.fromMap).toList();
   }
 
+  /// Busca productos activos por nombre o código para el autocompletado del
+  /// punto de venta. Prioriza coincidencia exacta de código, luego prefijo de
+  /// código y por último el nombre.
+  Future<List<Product>> search(String query, {int limit = 8}) async {
+    final normalized = query.trim();
+    if (normalized.isEmpty) return const [];
+
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      'SELECT * FROM products '
+      'WHERE active = 1 AND (name LIKE ? OR barcode LIKE ?) '
+      'ORDER BY CASE WHEN barcode = ? THEN 0 '
+      'WHEN barcode LIKE ? THEN 1 '
+      'WHEN name LIKE ? THEN 2 ELSE 3 END, '
+      'name COLLATE NOCASE '
+      'LIMIT ?',
+      [
+        '%$normalized%',
+        '$normalized%',
+        normalized,
+        '$normalized%',
+        '$normalized%',
+        limit,
+      ],
+    );
+    return rows.map(Product.fromMap).toList();
+  }
+
   Future<int> insert(Product product) async {
     final db = await _db.database;
     final id = await db.transaction((txn) async {
