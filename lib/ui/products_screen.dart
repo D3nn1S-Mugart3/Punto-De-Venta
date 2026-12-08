@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/money.dart';
@@ -198,12 +199,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
               onPressed: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(builder: (_) => const InventoryScreen()),
               ),
-              icon: const Icon(Icons.inventory_2_outlined),
+              icon: const Icon(LucideIcons.boxes),
             ),
             IconButton.filledTonal(
               tooltip: 'Nuevo producto',
               onPressed: _create,
-              icon: const Icon(Icons.add),
+              icon: const Icon(LucideIcons.plus),
             ),
             const SizedBox(width: 4),
           ] else ...[
@@ -213,7 +214,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 onPressed: () => Navigator.of(context).push<void>(
                   MaterialPageRoute(builder: (_) => const InventoryScreen()),
                 ),
-                icon: const Icon(Icons.history),
+                icon: const Icon(LucideIcons.history),
                 label: const Text('Inventario'),
               ),
             ),
@@ -221,7 +222,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               padding: const EdgeInsets.only(right: 8),
               child: FilledButton.icon(
                 onPressed: _create,
-                icon: const Icon(Icons.add),
+                icon: const Icon(LucideIcons.plus),
                 label: const Text('Nuevo producto'),
               ),
             ),
@@ -238,11 +239,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
               autofocus: !Platform.isAndroid && !Platform.isIOS,
               decoration: InputDecoration(
                 hintText: 'Buscar por nombre o código de barras…',
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: const Icon(LucideIcons.search),
                 suffixIcon: _query.isEmpty
                     ? null
                     : IconButton(
-                        icon: const Icon(Icons.clear),
+                        icon: const Icon(LucideIcons.x),
                         onPressed: () {
                           _search.clear();
                           setState(() => _query = '');
@@ -338,7 +339,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   label: 'Agotados',
                   count: outOfStockCount,
                   color: AppColors.danger,
-                  icon: Icons.remove_shopping_cart_outlined,
+                  icon: LucideIcons.packageX,
                 ),
                 _stockFilterChip(
                   theme,
@@ -346,7 +347,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   label: 'Stock bajo',
                   count: lowCount,
                   color: AppColors.warning,
-                  icon: Icons.warning_amber_rounded,
+                  icon: LucideIcons.triangleAlert,
                 ),
                 _stockFilterChip(
                   theme,
@@ -354,7 +355,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   label: 'Suficiente',
                   count: sufficientCount,
                   color: AppColors.success,
-                  icon: Icons.check_circle_outline,
+                  icon: LucideIcons.circleCheck,
                 ),
                 Text(
                   _stockFilter == null
@@ -370,12 +371,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
               segments: const [
                 ButtonSegment(
                   value: ProductCatalogView.list,
-                  icon: Icon(Icons.view_list_outlined),
+                  icon: Icon(LucideIcons.list),
                   tooltip: 'Vista de lista',
                 ),
                 ButtonSegment(
                   value: ProductCatalogView.grid,
-                  icon: Icon(Icons.grid_view_outlined),
+                  icon: Icon(LucideIcons.layoutGrid),
                   tooltip: 'Vista de cuadrícula',
                 ),
               ],
@@ -443,7 +444,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       child: InputDecorator(
         decoration: const InputDecoration(
           labelText: 'Departamento',
-          prefixIcon: Icon(Icons.folder_outlined),
+          prefixIcon: Icon(LucideIcons.folder),
           isDense: true,
           border: OutlineInputBorder(),
         ),
@@ -518,7 +519,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                         if (!product.active) ...[
                           const SizedBox(width: 6),
                           Icon(
-                            Icons.block,
+                            LucideIcons.ban,
                             size: 16,
                             color: theme.colorScheme.error,
                           ),
@@ -563,13 +564,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
               IconButton(
                 tooltip: 'Editar producto',
                 onPressed: () => _edit(product),
-                icon: const Icon(Icons.edit_outlined),
+                icon: const Icon(LucideIcons.pencil),
               ),
               IconButton(
                 tooltip: 'Eliminar producto',
                 onPressed: () => _delete(product),
                 color: theme.colorScheme.error,
-                icon: const Icon(Icons.delete_outline),
+                icon: const Icon(LucideIcons.trash2),
               ),
             ],
           ),
@@ -618,7 +619,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             if (!product.active) ...[
                               const SizedBox(width: 4),
                               Icon(
-                                Icons.block,
+                                LucideIcons.ban,
                                 size: 16,
                                 color: theme.colorScheme.error,
                               ),
@@ -788,14 +789,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       tooltip: 'Editar producto',
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _edit(product),
-                      icon: const Icon(Icons.edit_outlined),
+                      icon: const Icon(LucideIcons.pencil),
                     ),
                     IconButton(
                       tooltip: 'Eliminar producto',
                       visualDensity: VisualDensity.compact,
                       color: theme.colorScheme.error,
                       onPressed: () => _delete(product),
-                      icon: const Icon(Icons.delete_outline),
+                      icon: const Icon(LucideIcons.trash2),
                     ),
                   ],
                 ),
@@ -813,22 +814,22 @@ class _ProductsScreenState extends State<ProductsScreen> {
       null => (
         Theme.of(context).colorScheme.outline,
         'Sin inventario',
-        Icons.miscellaneous_services_outlined,
+        LucideIcons.wrench,
       ),
       StockStatus.outOfStock => (
         AppColors.danger,
         'Agotado',
-        Icons.remove_shopping_cart_outlined,
+        LucideIcons.packageX,
       ),
       StockStatus.low => (
         AppColors.warning,
         'Bajo: ${product.stock}',
-        Icons.warning_amber_rounded,
+        LucideIcons.triangleAlert,
       ),
       StockStatus.available => (
         AppColors.success,
         'Stock: ${product.stock}',
-        Icons.inventory_2_outlined,
+        LucideIcons.boxes,
       ),
     };
 
@@ -890,7 +891,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       return CircleAvatar(
         radius: size / 2,
         backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-        child: const Icon(Icons.inventory_2_outlined),
+        child: const Icon(LucideIcons.boxes),
       );
     }
     return ClipRRect(
@@ -904,7 +905,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           backgroundColor: Theme.of(
             context,
           ).colorScheme.surfaceContainerHighest,
-          child: const Icon(Icons.broken_image_outlined),
+          child: const Icon(LucideIcons.imageOff),
         ),
       ),
     );
@@ -1046,7 +1047,7 @@ class _ProductEditorState extends State<ProductEditor> {
                 width: 72,
                 height: 72,
                 color: theme.colorScheme.surfaceContainerHighest,
-                child: const Icon(Icons.broken_image_outlined),
+                child: const Icon(LucideIcons.imageOff),
               ),
             ),
           )
@@ -1059,7 +1060,7 @@ class _ProductEditorState extends State<ProductEditor> {
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
             child: Icon(
-              Icons.add_a_photo_outlined,
+              LucideIcons.camera,
               color: theme.colorScheme.outline,
             ),
           ),
@@ -1070,13 +1071,13 @@ class _ProductEditorState extends State<ProductEditor> {
             children: [
               OutlinedButton.icon(
                 onPressed: _pickPhoto,
-                icon: const Icon(Icons.photo_library_outlined),
+                icon: const Icon(LucideIcons.images),
                 label: const Text('Seleccionar foto'),
               ),
               if (_imagePath != null)
                 TextButton.icon(
                   onPressed: _removePhoto,
-                  icon: const Icon(Icons.delete_outline, size: 18),
+                  icon: const Icon(LucideIcons.trash2, size: 18),
                   label: const Text('Quitar foto'),
                 ),
             ],
@@ -1431,7 +1432,7 @@ class _ProductEditorState extends State<ProductEditor> {
                 child: AmountField(
                   controller: _wholesalePrice,
                   label: 'Precio de mayoreo',
-                  prefix: const Icon(Icons.sell_outlined),
+                  prefix: const Icon(LucideIcons.tag),
                   onEnter: _save,
                 ),
               ),
@@ -1443,7 +1444,7 @@ class _ProductEditorState extends State<ProductEditor> {
                   textInputAction: TextInputAction.done,
                   decoration: const InputDecoration(
                     labelText: 'Cantidad mínima',
-                    prefixIcon: Icon(Icons.numbers),
+                    prefixIcon: Icon(LucideIcons.hash),
                   ),
                   onSubmitted: (_) => _save(),
                 ),
@@ -1459,7 +1460,7 @@ class _ProductEditorState extends State<ProductEditor> {
     return InputDecorator(
       decoration: const InputDecoration(
         labelText: 'Departamento',
-        prefixIcon: Icon(Icons.folder_outlined),
+        prefixIcon: Icon(LucideIcons.folder),
         filled: true,
       ),
       child: DropdownButtonHideUnderline(
@@ -1519,7 +1520,7 @@ class _ProductEditorState extends State<ProductEditor> {
                   decoration: const InputDecoration(
                     labelText: 'Código de barras',
                     hintText: 'Escanea o teclea el código',
-                    prefixIcon: Icon(Icons.qr_code_2),
+                    prefixIcon: Icon(LucideIcons.qrCode),
                   ),
                   onSubmitted: (_) => _save(),
                 ),
@@ -1529,7 +1530,7 @@ class _ProductEditorState extends State<ProductEditor> {
                   textInputAction: TextInputAction.done,
                   decoration: const InputDecoration(
                     labelText: 'Nombre',
-                    prefixIcon: Icon(Icons.production_quantity_limits),
+                    prefixIcon: Icon(LucideIcons.packageCheck),
                   ),
                   onSubmitted: (_) => _save(),
                 ),
@@ -1541,7 +1542,7 @@ class _ProductEditorState extends State<ProductEditor> {
                       child: AmountField(
                         controller: _cost,
                         label: 'Costo',
-                        prefix: const Icon(Icons.shopping_cart_outlined),
+                        prefix: const Icon(LucideIcons.shoppingCart),
                         onEnter: _save,
                         onChanged: (_) =>
                             setState(_recomputePriceFromCost),
@@ -1555,7 +1556,7 @@ class _ProductEditorState extends State<ProductEditor> {
                         textInputAction: TextInputAction.done,
                         decoration: const InputDecoration(
                           labelText: 'Ganancia sobre costo (%)',
-                          prefixIcon: Icon(Icons.trending_up),
+                          prefixIcon: Icon(LucideIcons.trendingUp),
                         ),
                         onChanged: (_) =>
                             setState(_recomputePriceFromCost),
@@ -1568,7 +1569,7 @@ class _ProductEditorState extends State<ProductEditor> {
                 AmountField(
                   controller: _price,
                   label: 'Precio de venta',
-                  prefix: const Icon(Icons.attach_money),
+                  prefix: const Icon(LucideIcons.dollarSign),
                   onEnter: _save,
                   onChanged: (_) => setState(_recomputeProfitFromPrice),
                 ),
@@ -1602,7 +1603,7 @@ class _ProductEditorState extends State<ProductEditor> {
                                 ? 'Existencia actual'
                                 : 'Existencia inicial',
                             prefixIcon: const Icon(
-                              Icons.inventory_2_outlined,
+                              LucideIcons.boxes,
                             ),
                             helperText: isEditing
                                 ? 'Ajusta con el botón de la derecha'
@@ -1618,7 +1619,7 @@ class _ProductEditorState extends State<ProductEditor> {
                           padding: const EdgeInsets.only(top: 4),
                           child: OutlinedButton.icon(
                             onPressed: _adjustStock,
-                            icon: const Icon(Icons.tune, size: 18),
+                            icon: const Icon(LucideIcons.slidersHorizontal, size: 18),
                             label: const Text('Ajustar inventario'),
                           ),
                         ),
@@ -1632,7 +1633,7 @@ class _ProductEditorState extends State<ProductEditor> {
                     textInputAction: TextInputAction.done,
                     decoration: const InputDecoration(
                       labelText: 'Stock mínimo',
-                      prefixIcon: Icon(Icons.production_quantity_limits),
+                      prefixIcon: Icon(LucideIcons.packageCheck),
                       helperText: 'Alimenta el filtro "Stock bajo" del catálogo',
                       helperMaxLines: 2,
                     ),
@@ -1650,12 +1651,12 @@ class _ProductEditorState extends State<ProductEditor> {
                     ButtonSegment(
                       value: false,
                       label: Text('Por pieza'),
-                      icon: Icon(Icons.category_outlined),
+                      icon: Icon(LucideIcons.shapes),
                     ),
                     ButtonSegment(
                       value: true,
                       label: Text('A granel'),
-                      icon: Icon(Icons.scale_outlined),
+                      icon: Icon(LucideIcons.scale),
                     ),
                   ],
                   selected: {_sellsByWeight},

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/money.dart';
@@ -293,7 +294,7 @@ class _PosScreenState extends State<PosScreen> {
               IconButton(
                 tooltip: 'Cerrar',
                 onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close),
+                icon: const Icon(LucideIcons.x),
               ),
             ],
           ),
@@ -348,13 +349,13 @@ class _PosScreenState extends State<PosScreen> {
                   controller: _receivedText,
                   focusNode: _receivedFocus,
                   label: 'Efectivo recibido',
-                  prefix: const Icon(Icons.payments_outlined),
+                  prefix: const Icon(LucideIcons.banknote),
                   onChanged: pos.setReceivedFromText,
                   onEnter: _chargeFromField,
                   suffix: IconButton(
                     tooltip: 'Borrar monto',
                     onPressed: _clearReceived,
-                    icon: const Icon(Icons.clear),
+                    icon: const Icon(LucideIcons.x),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -410,8 +411,8 @@ class _PosScreenState extends State<PosScreen> {
                         : 'Referencia de transferencia (opcional)',
                     prefixIcon: Icon(
                       pos.paymentMethod == PaymentMethod.card
-                          ? Icons.credit_card
-                          : Icons.account_balance_outlined,
+                          ? LucideIcons.creditCard
+                          : LucideIcons.landmark,
                     ),
                   ),
                 ),
@@ -441,7 +442,7 @@ class _PosScreenState extends State<PosScreen> {
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: _openRegister,
-                    icon: const Icon(Icons.lock_open_outlined),
+                    icon: const Icon(LucideIcons.unlock),
                     label: const Text('Abrir caja'),
                   ),
                 ],
@@ -469,7 +470,7 @@ class _PosScreenState extends State<PosScreen> {
                         if (charged && mounted) Navigator.pop(context);
                       }
                     : null,
-                icon: const Icon(Icons.point_of_sale),
+                icon: const Icon(LucideIcons.shoppingCart),
                 label: Text(
                   'Cobrar ${formatCents(pos.totalCents, settings: settings)}',
                 ),
@@ -483,9 +484,9 @@ class _PosScreenState extends State<PosScreen> {
 
   Widget _mobilePaymentMethodSelector(ThemeData theme, PosController pos) {
     final methods = [
-      (PaymentMethod.cash, 'Efectivo', Icons.payments_outlined),
-      (PaymentMethod.card, 'Tarjeta', Icons.credit_card),
-      (PaymentMethod.transfer, 'Transfer.', Icons.account_balance_outlined),
+      (PaymentMethod.cash, 'Efectivo', LucideIcons.banknote),
+      (PaymentMethod.card, 'Tarjeta', LucideIcons.creditCard),
+      (PaymentMethod.transfer, 'Transfer.', LucideIcons.landmark),
     ];
     Widget methodTile(PaymentMethod method, String label, IconData icon) {
       final selected = pos.paymentMethod == method;
@@ -599,7 +600,7 @@ class _PosScreenState extends State<PosScreen> {
                     autofocus: true,
                     label: 'Fondo inicial',
                     hint: '0.00',
-                    prefix: const Icon(Icons.attach_money),
+                    prefix: const Icon(LucideIcons.dollarSign),
                     onEnter: submit,
                   ),
                   if (error != null)
@@ -878,7 +879,7 @@ class _PosScreenState extends State<PosScreen> {
                     decoration: const InputDecoration(
                       labelText: 'Descripción',
                       hintText: 'Copias, impresión, etc.',
-                      prefixIcon: Icon(Icons.edit_note_outlined),
+                      prefixIcon: Icon(LucideIcons.notebookPen),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -886,7 +887,7 @@ class _PosScreenState extends State<PosScreen> {
                     controller: priceController,
                     label: 'Precio unitario',
                     hint: '0.00',
-                    prefix: const Icon(Icons.attach_money),
+                    prefix: const Icon(LucideIcons.dollarSign),
                     textInputAction: TextInputAction.next,
                     onEnter: submit,
                   ),
@@ -897,7 +898,7 @@ class _PosScreenState extends State<PosScreen> {
                     textInputAction: TextInputAction.done,
                     decoration: const InputDecoration(
                       labelText: 'Cantidad',
-                      prefixIcon: Icon(Icons.numbers),
+                      prefixIcon: Icon(LucideIcons.hash),
                     ),
                     onSubmitted: (_) => submit(),
                   ),
@@ -1092,7 +1093,7 @@ class _PosScreenState extends State<PosScreen> {
                 IconButton(
                   tooltip: 'Vaciar venta',
                   onPressed: pos.selling ? null : _clear,
-                  icon: const Icon(Icons.delete_outline),
+                  icon: const Icon(LucideIcons.trash2),
                 ),
               const SizedBox(width: 4),
               FilledButton.icon(
@@ -1105,7 +1106,7 @@ class _PosScreenState extends State<PosScreen> {
                         theme: theme,
                         settings: settings,
                       ),
-                icon: const Icon(Icons.point_of_sale),
+                icon: const Icon(LucideIcons.shoppingCart),
                 label: const Text('Cobrar'),
               ),
             ],
@@ -1128,7 +1129,7 @@ class _PosScreenState extends State<PosScreen> {
                 style: const TextStyle(fontSize: 17, letterSpacing: 1.2),
                 decoration: InputDecoration(
                   hintText: 'Escanear, buscar por nombre o teclear código…',
-                  prefixIcon: const Icon(Icons.qr_code_scanner),
+                  prefixIcon: const Icon(LucideIcons.scanQrCode),
                   filled: true,
                   fillColor: theme.colorScheme.surface,
                   border: OutlineInputBorder(
@@ -1144,14 +1145,14 @@ class _PosScreenState extends State<PosScreen> {
               tooltip: 'Escanear por cámara (F4)',
               iconSize: 26,
               onPressed: pos.selling ? null : _openCamara,
-              icon: const Icon(Icons.photo_camera_outlined),
+              icon: const Icon(LucideIcons.camera),
             ),
             const SizedBox(width: 8),
             IconButton.filledTonal(
               tooltip: 'Artículo varios: copias, servicios (Ctrl+P / Ins)',
               iconSize: 26,
               onPressed: pos.selling ? null : _openCustomItem,
-              icon: const Icon(Icons.edit_note_outlined),
+              icon: const Icon(LucideIcons.notebookPen),
             ),
             const SizedBox(width: 8),
             FilledButton.tonal(
@@ -1186,7 +1187,7 @@ class _PosScreenState extends State<PosScreen> {
                     selected: index == _suggestionIndex,
                     selectedTileColor: theme.colorScheme.primaryContainer
                         .withValues(alpha: 0.4),
-                    leading: const Icon(Icons.inventory_2_outlined),
+                    leading: const Icon(LucideIcons.boxes),
                     title: Text(
                       product.name,
                       maxLines: 1,
@@ -1230,7 +1231,7 @@ class _PosScreenState extends State<PosScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.shopping_cart_outlined,
+              LucideIcons.shoppingCart,
               size: 72,
               color: theme.colorScheme.outline,
             ),
@@ -1360,7 +1361,7 @@ class _PosScreenState extends State<PosScreen> {
                   tooltip: 'Quitar',
                   onPressed: () => _removeAtWithUndo(index),
                   color: theme.colorScheme.error,
-                  icon: const Icon(Icons.remove_circle_outline),
+                  icon: const Icon(LucideIcons.circleMinus),
                 ),
               ],
             ),
@@ -1424,7 +1425,7 @@ class _PosScreenState extends State<PosScreen> {
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _removeAtWithUndo(index),
                       color: theme.colorScheme.error,
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(LucideIcons.x),
                     ),
                   ],
                 ),
@@ -1529,7 +1530,7 @@ class _PosScreenState extends State<PosScreen> {
               pos.decrement(index);
               _requestScanFocus();
             },
-            icon: const Icon(Icons.remove),
+            icon: const Icon(LucideIcons.minus),
           ),
           SizedBox(
             width: 34,
@@ -1545,7 +1546,7 @@ class _PosScreenState extends State<PosScreen> {
               pos.increment(index);
               _requestScanFocus();
             },
-            icon: const Icon(Icons.add),
+            icon: const Icon(LucideIcons.plus),
           ),
         ],
       ),
@@ -1566,7 +1567,7 @@ class _PosScreenState extends State<PosScreen> {
           keyboardType: TextInputType.number,
           decoration: const InputDecoration(
             labelText: 'Cantidad',
-            prefixIcon: Icon(Icons.numbers),
+            prefixIcon: Icon(LucideIcons.hash),
           ),
           onSubmitted: (value) =>
               Navigator.pop(context, int.tryParse(value.trim())),
@@ -1637,13 +1638,13 @@ class _PosScreenState extends State<PosScreen> {
                 controller: _receivedText,
                 focusNode: _receivedFocus,
                 label: 'Monto recibido',
-                prefix: const Icon(Icons.payments_outlined),
+                prefix: const Icon(LucideIcons.banknote),
                 onChanged: pos.setReceivedFromText,
                 onEnter: _chargeFromField,
                 suffix: IconButton(
                   tooltip: 'Borrar monto',
                   onPressed: _clearReceived,
-                  icon: const Icon(Icons.clear),
+                  icon: const Icon(LucideIcons.x),
                 ),
               ),
               const SizedBox(height: 16),
@@ -1676,8 +1677,8 @@ class _PosScreenState extends State<PosScreen> {
                   labelText: 'Referencia / últimos dígitos (opcional)',
                   prefixIcon: Icon(
                     pos.paymentMethod == PaymentMethod.card
-                        ? Icons.credit_card
-                        : Icons.account_balance_outlined,
+                        ? LucideIcons.creditCard
+                        : LucideIcons.landmark,
                   ),
                 ),
               ),
@@ -1731,7 +1732,7 @@ class _PosScreenState extends State<PosScreen> {
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: pos.selling ? null : _openRegister,
-                      icon: const Icon(Icons.login),
+                      icon: const Icon(LucideIcons.logIn),
                       label: const Text('Abrir caja'),
                     ),
                   ],
@@ -1758,7 +1759,7 @@ class _PosScreenState extends State<PosScreen> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: pos.items.isEmpty || pos.selling ? null : _clear,
-                    icon: const Icon(Icons.delete_sweep_outlined),
+                    icon: const Icon(LucideIcons.packageX),
                     label: const Text('Limpiar  (F3)'),
                   ),
                 ),
@@ -1768,7 +1769,7 @@ class _PosScreenState extends State<PosScreen> {
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: pos.selling ? null : _openCashDrawer,
-                icon: const Icon(Icons.account_balance_wallet_outlined),
+                icon: const Icon(LucideIcons.wallet),
                 label: const Text('Abrir cajón (No venta)  (F8)'),
               ),
             ],
@@ -1786,17 +1787,17 @@ class _PosScreenState extends State<PosScreen> {
       segments: const [
         ButtonSegment(
           value: PaymentMethod.cash,
-          icon: Icon(Icons.payments_outlined),
+          icon: Icon(LucideIcons.banknote),
           label: Text('Efectivo'),
         ),
         ButtonSegment(
           value: PaymentMethod.card,
-          icon: Icon(Icons.credit_card),
+          icon: Icon(LucideIcons.creditCard),
           label: Text('Tarjeta'),
         ),
         ButtonSegment(
           value: PaymentMethod.transfer,
-          icon: Icon(Icons.account_balance_outlined),
+          icon: Icon(LucideIcons.landmark),
           label: Text('Transfer.'),
         ),
       ],
@@ -1916,7 +1917,7 @@ class _Header extends StatelessWidget {
           );
           final balance = Chip(
             visualDensity: VisualDensity.compact,
-            avatar: Icon(Icons.payments, size: 18, color: theme.colorScheme.primary),
+            avatar: Icon(LucideIcons.banknote, size: 18, color: theme.colorScheme.primary),
             label: Text(
               compact
                   ? formatCents(cashBalanceCents)
@@ -1930,7 +1931,7 @@ class _Header extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.storefront, size: 24, color: theme.colorScheme.primary),
+                    Icon(LucideIcons.store, size: 24, color: theme.colorScheme.primary),
                     const SizedBox(width: 8),
                     Expanded(child: name),
                     balance,
@@ -1941,7 +1942,7 @@ class _Header extends StatelessWidget {
           }
           return Row(
             children: [
-              Icon(Icons.storefront, size: 28, color: theme.colorScheme.primary),
+              Icon(LucideIcons.store, size: 28, color: theme.colorScheme.primary),
               const SizedBox(width: 8),
               Expanded(child: name),
               const SizedBox(width: 12),
@@ -1978,7 +1979,7 @@ class _ChangeDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final reference = paymentReference?.trim() ?? '';
     return AlertDialog(
-      icon: const Icon(Icons.check_circle, size: 56, color: AppColors.success),
+      icon: const Icon(LucideIcons.circleCheck, size: 56, color: AppColors.success),
       title: const Text('Venta completada'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2022,7 +2023,7 @@ class _ChangeDialog extends StatelessWidget {
         if (canPrint)
           OutlinedButton.icon(
             onPressed: () => onPrint(),
-            icon: const Icon(Icons.print_outlined),
+            icon: const Icon(LucideIcons.printer),
             label: const Text('Imprimir ticket'),
           ),
         FilledButton(

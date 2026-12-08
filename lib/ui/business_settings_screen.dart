@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -290,7 +291,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                       onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Nombre del comercio *',
-                        prefixIcon: Icon(Icons.storefront_outlined),
+                        prefixIcon: Icon(LucideIcons.store),
                       ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty
@@ -304,7 +305,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Giro o tipo de negocio',
                         hintText: 'Abarrotes, papelería, farmacia…',
-                        prefixIcon: Icon(Icons.category_outlined),
+                        prefixIcon: Icon(LucideIcons.shapes),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -313,7 +314,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                       onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Dirección',
-                        prefixIcon: Icon(Icons.location_on_outlined),
+                        prefixIcon: Icon(LucideIcons.mapPin),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -329,7 +330,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                             keyboardType: TextInputType.phone,
                             decoration: const InputDecoration(
                               labelText: 'Teléfono',
-                              prefixIcon: Icon(Icons.phone_outlined),
+                              prefixIcon: Icon(LucideIcons.phone),
                             ),
                           ),
                         ),
@@ -341,7 +342,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                             keyboardType: TextInputType.emailAddress,
                             decoration: const InputDecoration(
                               labelText: 'Correo',
-                              prefixIcon: Icon(Icons.email_outlined),
+                              prefixIcon: Icon(LucideIcons.mail),
                             ),
                           ),
                         ),
@@ -352,7 +353,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                             onChanged: (_) => setState(() {}),
                             decoration: const InputDecoration(
                               labelText: 'Identificación fiscal',
-                              prefixIcon: Icon(Icons.badge_outlined),
+                              prefixIcon: Icon(LucideIcons.idCard),
                             ),
                           ),
                         ),
@@ -368,7 +369,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                       initialValue: _currency,
                       decoration: const InputDecoration(
                         labelText: 'Moneda',
-                        prefixIcon: Icon(Icons.currency_exchange),
+                        prefixIcon: Icon(LucideIcons.arrowLeftRight),
                       ),
                       items: [
                         for (final option in _currencies)
@@ -397,7 +398,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                             decoration: const InputDecoration(
                               labelText: 'Tasa de impuesto (%)',
                               hintText: '0 para no aplicar impuesto',
-                              prefixIcon: Icon(Icons.percent),
+                              prefixIcon: Icon(LucideIcons.percent),
                             ),
                             onChanged: (_) => setState(() {}),
                           ),
@@ -477,7 +478,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                       initialValue: _drawerMethod,
                       decoration: const InputDecoration(
                         labelText: 'Conexión del cajón',
-                        prefixIcon: Icon(Icons.point_of_sale_outlined),
+                        prefixIcon: Icon(LucideIcons.shoppingCart),
                       ),
                       items: [
                         for (final method in CashDrawerMethod.values)
@@ -499,7 +500,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                         decoration: const InputDecoration(
                           labelText: 'Nombre de la impresora',
                           hintText: 'Ej.: POS-80C (tal como aparece en Windows)',
-                          prefixIcon: Icon(Icons.print_outlined),
+                          prefixIcon: Icon(LucideIcons.printer),
                         ),
                         onChanged: (_) => setState(() {}),
                       ),
@@ -517,7 +518,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                               decoration: const InputDecoration(
                                 labelText: 'Puerto (COM)',
                                 hintText: 'COM3',
-                                prefixIcon: Icon(Icons.cable_outlined),
+                                prefixIcon: Icon(LucideIcons.plug),
                               ),
                               onChanged: (_) => setState(() {}),
                             ),
@@ -528,7 +529,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                               initialValue: _drawerBaudRate,
                               decoration: const InputDecoration(
                                 labelText: 'Velocidad (baudios)',
-                                prefixIcon: Icon(Icons.speed_outlined),
+                                prefixIcon: Icon(LucideIcons.gauge),
                               ),
                               items: const [
                                 DropdownMenuItem(
@@ -572,7 +573,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : const Icon(Icons.play_circle_outline),
+                              : const Icon(LucideIcons.circlePlay),
                           label: const Text('Probar apertura'),
                         ),
                       ),
@@ -589,8 +590,8 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                           contentPadding: EdgeInsets.zero,
                           leading: Icon(
                             event.success
-                                ? Icons.check_circle_outline
-                                : Icons.error_outline,
+                                ? LucideIcons.circleCheck
+                                : LucideIcons.circleAlert,
                             color: event.success
                                 ? AppColors.success
                                 : theme.colorScheme.error,
@@ -616,7 +617,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                       maxLines: 2,
                       decoration: const InputDecoration(
                         labelText: 'Mensaje al pie',
-                        prefixIcon: Icon(Icons.receipt_long_outlined),
+                        prefixIcon: Icon(LucideIcons.receiptText),
                       ),
                       onChanged: (_) => setState(() {}),
                     ),
@@ -634,7 +635,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                       alignment: Alignment.centerRight,
                       child: FilledButton.icon(
                         onPressed: _saving ? null : _save,
-                        icon: const Icon(Icons.save_outlined),
+                        icon: const Icon(LucideIcons.save),
                         label: Text(
                           _saving ? 'Guardando…' : 'Guardar configuración',
                         ),
@@ -662,7 +663,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                             builder: (_) => const UsersScreen(),
                           ),
                         ),
-                        icon: const Icon(Icons.manage_accounts_outlined),
+                        icon: const Icon(LucideIcons.userCog),
                         label: const Text('Gestionar usuarios'),
                       ),
                     ),

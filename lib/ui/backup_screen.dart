@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
@@ -117,7 +118,7 @@ class _BackupScreenState extends State<BackupScreen> {
             shrinkWrap: true,
             children: [
               Icon(
-                Icons.backup_outlined,
+                LucideIcons.archiveRestore,
                 size: 52,
                 color: theme.colorScheme.primary,
               ),
@@ -138,13 +139,13 @@ class _BackupScreenState extends State<BackupScreen> {
               const SizedBox(height: 28),
               FilledButton.icon(
                 onPressed: _working ? null : _exportBackup,
-                icon: const Icon(Icons.file_download_outlined),
+                icon: const Icon(LucideIcons.download),
                 label: const Text('Exportar respaldo'),
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: _working ? null : _restoreBackup,
-                icon: const Icon(Icons.settings_backup_restore),
+                icon: const Icon(LucideIcons.archiveRestore),
                 label: const Text('Restaurar desde archivo'),
               ),
               if (_working) ...[

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../models.dart';
@@ -171,7 +172,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(
-          Icons.storefront_outlined,
+          LucideIcons.store,
           size: 36,
           color: theme.colorScheme.primary,
         ),
@@ -212,7 +213,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           enabled: !_busy,
           decoration: const InputDecoration(
             labelText: 'Nombre del comercio *',
-            prefixIcon: Icon(Icons.storefront_outlined),
+            prefixIcon: Icon(LucideIcons.store),
           ),
         ),
         const SizedBox(height: 12),
@@ -222,7 +223,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           decoration: const InputDecoration(
             labelText: 'Giro o tipo de negocio',
             hintText: 'Abarrotes, papelería, farmacia…',
-            prefixIcon: Icon(Icons.category_outlined),
+            prefixIcon: Icon(LucideIcons.shapes),
           ),
         ),
         const SizedBox(height: 12),
@@ -231,7 +232,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           enabled: !_busy,
           decoration: const InputDecoration(
             labelText: 'Dirección',
-            prefixIcon: Icon(Icons.location_on_outlined),
+            prefixIcon: Icon(LucideIcons.mapPin),
           ),
         ),
         const SizedBox(height: 12),
@@ -241,7 +242,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           keyboardType: TextInputType.phone,
           decoration: const InputDecoration(
             labelText: 'Teléfono',
-            prefixIcon: Icon(Icons.phone_outlined),
+            prefixIcon: Icon(LucideIcons.phone),
           ),
         ),
         const SizedBox(height: 12),
@@ -250,7 +251,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           enabled: !_busy,
           decoration: const InputDecoration(
             labelText: 'RFC / identificación fiscal',
-            prefixIcon: Icon(Icons.badge_outlined),
+            prefixIcon: Icon(LucideIcons.idCard),
           ),
         ),
       ],
@@ -267,7 +268,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           enabled: !_busy,
           decoration: const InputDecoration(
             labelText: 'Nombre del administrador *',
-            prefixIcon: Icon(Icons.person_outline),
+            prefixIcon: Icon(LucideIcons.userRound),
           ),
         ),
         const SizedBox(height: 12),
@@ -276,7 +277,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           enabled: !_busy,
           decoration: const InputDecoration(
             labelText: 'Usuario *',
-            prefixIcon: Icon(Icons.alternate_email),
+            prefixIcon: Icon(LucideIcons.atSign),
           ),
         ),
         const SizedBox(height: 12),
@@ -286,7 +287,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           obscureText: true,
           decoration: const InputDecoration(
             labelText: 'Contraseña *',
-            prefixIcon: Icon(Icons.lock_outline),
+            prefixIcon: Icon(LucideIcons.lock),
           ),
         ),
         const SizedBox(height: 12),
@@ -297,7 +298,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           onSubmitted: (_) => _finish(),
           decoration: const InputDecoration(
             labelText: 'Confirmar contraseña *',
-            prefixIcon: Icon(Icons.lock_outline),
+            prefixIcon: Icon(LucideIcons.lock),
           ),
         ),
         const SizedBox(height: 12),
@@ -310,7 +311,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           child: Row(
             children: [
               Icon(
-                Icons.info_outline,
+                LucideIcons.info,
                 size: 20,
                 color: theme.colorScheme.primary,
               ),
@@ -337,7 +338,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
         if (_step == 1) ...[
           OutlinedButton.icon(
             onPressed: _busy ? null : () => setState(() => _step = 0),
-            icon: const Icon(Icons.arrow_back),
+            icon: const Icon(LucideIcons.arrowLeft),
             label: const Text('Atrás'),
           ),
           const SizedBox(width: 12),
@@ -351,7 +352,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : Icon(_step == 0 ? Icons.arrow_forward : Icons.check),
+                : Icon(_step == 0 ? LucideIcons.arrowRight : LucideIcons.check),
             label: Text(_step == 0 ? 'Siguiente' : 'Guardar y continuar'),
           ),
         ),

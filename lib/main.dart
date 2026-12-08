@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'app.dart';
 import 'core/app_logger.dart';
@@ -34,7 +35,8 @@ Future<void> main() async {
   // reserva por puerto es solo para escritorio y puede dar falsos positivos
   // en móviles si otro proceso ocupa ese puerto local.
   final isPrimary =
-      Platform.isAndroid || Platform.isIOS ||
+      Platform.isAndroid ||
+      Platform.isIOS ||
       await SingleInstance.instance.acquire();
   if (!isPrimary) {
     AppLogger.instance.warning(
@@ -80,7 +82,7 @@ class _AlreadyRunningApp extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: const [
-                Icon(Icons.info_outline, size: 48),
+                Icon(LucideIcons.info, size: 48),
                 SizedBox(height: 16),
                 Text(
                   'La aplicación ya está abierta.',
@@ -119,7 +121,11 @@ class _StartupErrorApp extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                const Icon(
+                  LucideIcons.circleAlert,
+                  size: 48,
+                  color: Colors.red,
+                ),
                 const SizedBox(height: 16),
                 const Text(
                   'No se pudo iniciar la aplicación',

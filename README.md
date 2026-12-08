@@ -71,6 +71,11 @@ La paleta, los colores semánticos y los radios de bordes están centralizados e
 ámbar y rojo se reservan para información, advertencias y errores. Los campos,
 botones y paneles usan esquinas de 8 px.
 
+La iconografía de la interfaz usa Lucide mediante el paquete
+`lucide_icons_flutter` (`^4.0.5`), con un estilo lineal coherente en navegación,
+ventas, caja, inventario, reportes y formularios. Para agregar iconos, importa
+`package:lucide_icons_flutter/lucide_icons.dart` y utiliza `LucideIcons`.
+
 ## Respaldar y recuperar
 
 1. Abre **Respaldo** y selecciona **Exportar respaldo**.

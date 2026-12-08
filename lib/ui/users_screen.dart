@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../models.dart';
@@ -86,14 +87,14 @@ class _UsersScreenState extends State<UsersScreen> {
         actions: [
           IconButton(
             onPressed: _reload,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(LucideIcons.rotateCw),
             tooltip: 'Actualizar',
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _edit(),
-        icon: const Icon(Icons.person_add_alt),
+        icon: const Icon(LucideIcons.userPlus),
         label: const Text('Agregar usuario'),
       ),
       body: FutureBuilder<List<AppUser>>(
@@ -151,7 +152,7 @@ class _UserTile extends StatelessWidget {
         leading: CircleAvatar(
           backgroundColor: color.withValues(alpha: 0.15),
           child: Icon(
-            user.isAdmin ? Icons.admin_panel_settings : Icons.person,
+            user.isAdmin ? LucideIcons.shieldCheck : LucideIcons.user,
             color: color,
           ),
         ),
@@ -172,7 +173,7 @@ class _UserTile extends StatelessWidget {
             ),
             IconButton(
               onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined),
+              icon: const Icon(LucideIcons.pencil),
               tooltip: 'Editar',
             ),
           ],
@@ -283,7 +284,7 @@ class _UserEditorDialogState extends State<_UserEditorDialog> {
               autofocus: true,
               decoration: const InputDecoration(
                 labelText: 'Nombre *',
-                prefixIcon: Icon(Icons.person_outline),
+                prefixIcon: Icon(LucideIcons.userRound),
               ),
             ),
             const SizedBox(height: 12),
@@ -292,7 +293,7 @@ class _UserEditorDialogState extends State<_UserEditorDialog> {
               enabled: _isNew,
               decoration: InputDecoration(
                 labelText: 'Usuario *',
-                prefixIcon: const Icon(Icons.alternate_email),
+                prefixIcon: const Icon(LucideIcons.atSign),
                 helperText: _isNew ? null : 'El usuario no se puede cambiar.',
               ),
             ),
@@ -302,7 +303,7 @@ class _UserEditorDialogState extends State<_UserEditorDialog> {
               obscureText: true,
               decoration: InputDecoration(
                 labelText: _isNew ? 'Contraseña *' : 'Nueva contraseña',
-                prefixIcon: const Icon(Icons.lock_outline),
+                prefixIcon: const Icon(LucideIcons.lock),
                 helperText: _isNew
                     ? null
                     : 'Déjala vacía para conservar la actual.',
@@ -315,7 +316,7 @@ class _UserEditorDialogState extends State<_UserEditorDialog> {
               onSubmitted: (_) => _submit(),
               decoration: const InputDecoration(
                 labelText: 'Confirmar contraseña',
-                prefixIcon: Icon(Icons.lock_outline),
+                prefixIcon: Icon(LucideIcons.lock),
               ),
             ),
             const SizedBox(height: 16),
@@ -323,7 +324,7 @@ class _UserEditorDialogState extends State<_UserEditorDialog> {
               initialValue: _role,
               decoration: const InputDecoration(
                 labelText: 'Rol',
-                prefixIcon: Icon(Icons.badge_outlined),
+                prefixIcon: Icon(LucideIcons.idCard),
               ),
               items: [
                 for (final role in UserRole.values)

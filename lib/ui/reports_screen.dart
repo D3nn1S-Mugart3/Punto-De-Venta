@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/database.dart';
@@ -160,7 +161,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           IconButton(
             tooltip: 'Actualizar',
             onPressed: _reload,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(LucideIcons.rotateCw),
           ),
         ],
       ),
@@ -211,7 +212,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   IconButton.filledTonal(
                     tooltip: 'Elegir fechas',
                     onPressed: _pickCustomRange,
-                    icon: const Icon(Icons.date_range),
+                    icon: const Icon(LucideIcons.calendarDays),
                   ),
                 ],
               ],
@@ -246,7 +247,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           if (_period == ReportPeriod.custom)
             OutlinedButton.icon(
               onPressed: _pickCustomRange,
-              icon: const Icon(Icons.date_range, size: 18),
+              icon: const Icon(LucideIcons.calendarDays, size: 18),
               label: const Text('Elegir fechas'),
             ),
           const Spacer(),
@@ -399,7 +400,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         _KpiCard(
           title: 'Venta total',
           value: formatCents(_totals.revenueCents),
-          icon: Icons.payments_outlined,
+          icon: LucideIcons.banknote,
           color: AppColors.information,
           change: percentChange(_totals.revenueCents, _previous.revenueCents),
           subtitle: 'Antes: ${formatCents(_previous.revenueCents)}',
@@ -407,7 +408,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         _KpiCard(
           title: 'Utilidad',
           value: formatCents(_totals.profitCents),
-          icon: Icons.trending_up,
+          icon: LucideIcons.trendingUp,
           color: AppColors.success,
           change: percentChange(_totals.profitCents, _previous.profitCents),
           subtitle: 'Antes: ${formatCents(_previous.profitCents)}',
@@ -415,7 +416,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         _KpiCard(
           title: 'Ventas',
           value: '${_totals.salesCount}',
-          icon: Icons.receipt_long_outlined,
+          icon: LucideIcons.receiptText,
           color: AppColors.primary,
           change: percentChange(_totals.salesCount, _previous.salesCount),
           subtitle: 'Antes: ${_previous.salesCount}',
@@ -423,7 +424,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         _KpiCard(
           title: 'Ticket promedio',
           value: formatCents(_totals.averageTicketCents),
-          icon: Icons.shopping_bag_outlined,
+          icon: LucideIcons.shoppingBag,
           color: AppColors.warning,
           change: percentChange(
             _totals.averageTicketCents,
@@ -446,7 +447,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.info_outline, size: 20, color: AppColors.warning),
+          const Icon(LucideIcons.info, size: 20, color: AppColors.warning),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -857,10 +858,10 @@ class _KpiCard extends StatelessWidget {
       children: [
         Icon(
           value == 0
-              ? Icons.remove
+              ? LucideIcons.minus
               : positive
-              ? Icons.arrow_upward
-              : Icons.arrow_downward,
+              ? LucideIcons.arrowUp
+              : LucideIcons.arrowDown,
           size: 14,
           color: color,
         ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -63,7 +64,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           IconButton(
             tooltip: 'Actualizar',
             onPressed: _reload,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(LucideIcons.rotateCw),
           ),
         ],
       ),
@@ -333,7 +334,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         shape: const Border(),
         leading: CircleAvatar(
           backgroundColor: theme.colorScheme.primaryContainer,
-          child: const Icon(Icons.receipt_long),
+          child: const Icon(LucideIcons.receiptText),
         ),
         title: Row(
           children: [
@@ -347,7 +348,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               tooltip: 'Imprimir ticket',
               visualDensity: VisualDensity.compact,
               onPressed: () => _reprint(sale),
-              icon: const Icon(Icons.print_outlined, size: 20),
+              icon: const Icon(LucideIcons.printer, size: 20),
             ),
             Text(
               formatCents(sale.totalCents),
@@ -425,13 +426,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 if (sale.items.any((item) => item.returnableQuantity > 0))
                   OutlinedButton.icon(
                     onPressed: () => _returnItems(sale),
-                    icon: const Icon(Icons.assignment_return_outlined),
+                    icon: const Icon(LucideIcons.undo2),
                     label: const Text('Devolver artículos'),
                   ),
                 if (sale.status == SaleStatus.completed)
                   TextButton.icon(
                     onPressed: () => _cancelSale(sale),
-                    icon: const Icon(Icons.cancel_outlined),
+                    icon: const Icon(LucideIcons.circleX),
                     label: const Text('Cancelar venta'),
                   ),
               ],

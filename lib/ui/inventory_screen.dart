@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -170,12 +171,12 @@ class _InventoryScreenState extends State<InventoryScreen>
                         ButtonSegment(
                           value: InventoryMovementKind.purchase,
                           label: Text('Entrada'),
-                          icon: Icon(Icons.add_box_outlined),
+                          icon: Icon(LucideIcons.squarePlus),
                         ),
                         ButtonSegment(
                           value: InventoryMovementKind.adjustment,
                           label: Text('Ajuste'),
-                          icon: Icon(Icons.tune),
+                          icon: Icon(LucideIcons.slidersHorizontal),
                         ),
                       ],
                       selected: {kind},
@@ -350,18 +351,18 @@ class _InventoryScreenState extends State<InventoryScreen>
             IconButton(
               tooltip: 'Agregar proveedor',
               onPressed: _addSupplier,
-              icon: const Icon(Icons.person_add_alt_1),
+              icon: const Icon(LucideIcons.userPlus),
             ),
             IconButton.filledTonal(
               tooltip: 'Registrar compra o ajuste',
               onPressed: _recordMovement,
-              icon: const Icon(Icons.add_box_outlined),
+              icon: const Icon(LucideIcons.squarePlus),
             ),
             const SizedBox(width: 4),
           ] else ...[
             TextButton.icon(
               onPressed: _addSupplier,
-              icon: const Icon(Icons.person_add_alt_1),
+              icon: const Icon(LucideIcons.userPlus),
               label: const Text('Proveedor'),
             ),
             const SizedBox(width: 8),
@@ -369,7 +370,7 @@ class _InventoryScreenState extends State<InventoryScreen>
               padding: const EdgeInsets.only(right: 12),
               child: FilledButton.icon(
                 onPressed: _recordMovement,
-                icon: const Icon(Icons.add_box_outlined),
+                icon: const Icon(LucideIcons.squarePlus),
                 label: const Text('Compra / ajuste'),
               ),
             ),
@@ -421,7 +422,7 @@ class _InventoryScreenState extends State<InventoryScreen>
           child: ListTile(
             leading: CircleAvatar(
               backgroundColor: color.withValues(alpha: 0.1),
-              child: Icon(isIncrease ? Icons.add : Icons.remove, color: color),
+              child: Icon(isIncrease ? LucideIcons.plus : LucideIcons.minus, color: color),
             ),
             title: Text('${movement.productName} · $kindLabel'),
             subtitle: Text(
@@ -479,7 +480,7 @@ class _InventoryScreenState extends State<InventoryScreen>
         final supplier = _suppliers[index];
         return Card(
           child: ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.store_outlined)),
+            leading: const CircleAvatar(child: Icon(LucideIcons.store)),
             title: Text(supplier.name),
             subtitle: Text(
               [supplier.contact, supplier.phone, supplier.email]

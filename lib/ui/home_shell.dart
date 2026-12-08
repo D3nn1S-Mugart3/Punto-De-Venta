@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../state/pos_controller.dart';
@@ -22,18 +23,18 @@ class _Destination {
 }
 
 const _destinations = <_Destination>[
-  _Destination(Icons.point_of_sale_outlined, Icons.point_of_sale, 'Venta'),
-  _Destination(Icons.payments_outlined, Icons.payments, 'Caja'),
-  _Destination(Icons.inventory_2_outlined, Icons.inventory_2, 'Productos'),
-  _Destination(Icons.receipt_long_outlined, Icons.receipt_long, 'Historial'),
-  _Destination(Icons.insights_outlined, Icons.insights, 'Reportes'),
-  _Destination(Icons.backup_outlined, Icons.backup, 'Respaldo'),
+  _Destination(LucideIcons.shoppingCart, LucideIcons.shoppingCart, 'Venta'),
+  _Destination(LucideIcons.banknote, LucideIcons.banknote, 'Caja'),
+  _Destination(LucideIcons.boxes, LucideIcons.boxes, 'Productos'),
+  _Destination(LucideIcons.receiptText, LucideIcons.receiptText, 'Historial'),
+  _Destination(LucideIcons.chartNoAxesCombined, LucideIcons.chartNoAxesCombined, 'Reportes'),
+  _Destination(LucideIcons.archiveRestore, LucideIcons.archive, 'Respaldo'),
 ];
 
 /// Ajustes vive separado, al pie de la barra lateral.
 const _settings = _Destination(
-  Icons.settings_outlined,
-  Icons.settings,
+  LucideIcons.settings,
+  LucideIcons.settings,
   'Ajustes',
 );
 final _settingsIndex = _destinations.length;
@@ -133,28 +134,28 @@ class _HomeShellState extends State<HomeShell> {
                   },
                   destinations: const [
                     NavigationDestination(
-                      icon: Icon(Icons.point_of_sale_outlined),
-                      selectedIcon: Icon(Icons.point_of_sale),
+                      icon: Icon(LucideIcons.shoppingCart),
+                      selectedIcon: Icon(LucideIcons.shoppingCart),
                       label: 'Venta',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.payments_outlined),
-                      selectedIcon: Icon(Icons.payments),
+                      icon: Icon(LucideIcons.banknote),
+                      selectedIcon: Icon(LucideIcons.banknote),
                       label: 'Caja',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.inventory_2_outlined),
-                      selectedIcon: Icon(Icons.inventory_2),
+                      icon: Icon(LucideIcons.boxes),
+                      selectedIcon: Icon(LucideIcons.boxes),
                       label: 'Productos',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.receipt_long_outlined),
-                      selectedIcon: Icon(Icons.receipt_long),
+                      icon: Icon(LucideIcons.receiptText),
+                      selectedIcon: Icon(LucideIcons.receiptText),
                       label: 'Historial',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.more_horiz),
-                      selectedIcon: Icon(Icons.more_horiz),
+                      icon: Icon(LucideIcons.ellipsis),
+                      selectedIcon: Icon(LucideIcons.ellipsis),
                       label: 'Más',
                     ),
                   ],
@@ -202,7 +203,7 @@ class _Sidebar extends StatelessWidget {
                   children: [
                     IconButton(
                       onPressed: onToggle,
-                      icon: Icon(extended ? Icons.menu_open : Icons.menu),
+                      icon: Icon(extended ? LucideIcons.panelLeftClose : LucideIcons.menu),
                       tooltip: extended ? 'Ocultar nombres' : 'Mostrar nombres',
                       color: AppColors.primary,
                     ),

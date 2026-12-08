@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/money.dart';
@@ -180,7 +181,7 @@ class _StartupScreenState extends State<StartupScreen> {
       children: [
         _header(
           theme,
-          icon: Icons.storefront_outlined,
+          icon: LucideIcons.store,
           title: 'Comenzar nuevo turno',
           subtitle: 'Por favor, ingresa tu usuario para continuar.',
         ),
@@ -192,7 +193,7 @@ class _StartupScreenState extends State<StartupScreen> {
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
             labelText: 'Usuario',
-            prefixIcon: Icon(Icons.person_outline),
+            prefixIcon: Icon(LucideIcons.userRound),
           ),
         ),
         const SizedBox(height: 12),
@@ -204,7 +205,7 @@ class _StartupScreenState extends State<StartupScreen> {
           onSubmitted: (_) => _access(),
           decoration: const InputDecoration(
             labelText: 'Contraseña',
-            prefixIcon: Icon(Icons.lock_outline),
+            prefixIcon: Icon(LucideIcons.lock),
           ),
         ),
         _errorText(theme),
@@ -220,14 +221,14 @@ class _StartupScreenState extends State<StartupScreen> {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.login),
+                    : const Icon(LucideIcons.logIn),
                 label: const Text('Acceder'),
               ),
             ),
             const SizedBox(width: 12),
             OutlinedButton.icon(
               onPressed: _busy ? null : _exit,
-              icon: const Icon(Icons.exit_to_app),
+              icon: const Icon(LucideIcons.logOut),
               label: const Text('Salir'),
             ),
           ],
@@ -245,7 +246,7 @@ class _StartupScreenState extends State<StartupScreen> {
       children: [
         _header(
           theme,
-          icon: Icons.point_of_sale_outlined,
+          icon: LucideIcons.shoppingCart,
           title: '¿Efectivo inicial en Caja?',
           subtitle: 'Ingresa el monto con el que comienza el turno de caja.',
         ),
@@ -255,7 +256,7 @@ class _StartupScreenState extends State<StartupScreen> {
           autofocus: true,
           label: 'Efectivo inicial',
           hint: '0.00',
-          prefix: const Icon(Icons.attach_money),
+          prefix: const Icon(LucideIcons.dollarSign),
           onEnter: _startShift,
         ),
         _errorText(theme),
@@ -268,7 +269,7 @@ class _StartupScreenState extends State<StartupScreen> {
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.play_arrow),
+              : const Icon(LucideIcons.play),
           label: const Text('Comenzar turno'),
         ),
       ],
@@ -325,7 +326,7 @@ class _StartupScreenState extends State<StartupScreen> {
       ),
       child: Row(
         children: [
-          Icon(Icons.info_outline, size: 20, color: theme.colorScheme.primary),
+          Icon(LucideIcons.info, size: 20, color: theme.colorScheme.primary),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

@@ -1,6 +1,6 @@
 # Estado del proyecto Punto de Venta
 
-Actualizado: 2 de diciembre de 2026
+Actualizado: 8 de diciembre de 2026
 
 ## Funciones realizadas
 
@@ -24,6 +24,7 @@ Actualizado: 2 de diciembre de 2026
 - Restauración desde ZIP con validación de formato e integridad, confirmación antes de reemplazar datos y actualización de las pantallas.
 - README con instrucciones para ejecutar, respaldar y recuperar los datos en otro equipo.
 - Paleta y estilos globales centralizados en `lib/ui/app_theme.dart`, aplicados a la navegación, campos, botones, paneles y estados de la interfaz.
+- Iconografía renovada con Lucide (`lucide_icons_flutter` ^4.0.5): se reemplazaron los iconos Material por un conjunto lineal coherente en las pantallas de la aplicación.
 - Validación de existencias al cobrar dentro de la transacción; una venta sin suficiente stock se revierte sin registrar venta, caja ni artículos.
 - Rechazo de retiros superiores al saldo y de montos negativos; el diálogo muestra el error sin guardar un movimiento.
 - Edición segura de fotos: quitar una imagen solo cambia el borrador; se borra el archivo anterior después de guardar el cambio.
@@ -71,7 +72,7 @@ Actualizado: 2 de diciembre de 2026
 - La **utilidad = venta − costo** se calcula con el costo histórico del artículo (`sale_items.unit_cost_cents`); el costo y la utilidad se muestran **solo** en Reportes, nunca en la pantalla de Venta. Se excluyen las ventas **canceladas** y se restan las **devoluciones** (`quantity - returned_quantity`).
 - **Reportes** incluye además una **tabla de comparación** (Actual / Anterior / Diferencia / Cambio %) para venta total, utilidad, ventas y ticket promedio, y una card de **valor del inventario a costo** (existencia × costo, con desglose por producto y aviso de productos con existencia sin costo).
 - Las ventas **sin costo registrado** (productos antiguos) se separan del cálculo y se avisan con una nota, para **no inflar** la utilidad. Las agregaciones se hacen en SQL (`GROUP BY`) y todo el dinero se maneja en centavos enteros.
-- Validación automatizada más reciente: `flutter analyze` no reporta errores (solo el aviso de deprecación de `package:flutter/material.dart` presente en todo el proyecto) y las **83 pruebas** pasan (incluye precios/mayoreo/descuento de inventario y el aviso vs. bloqueo de existencias en `test/product_pricing_test.dart`, la migración v1→v10 y las formas de pago de la Fase 2 en `test/integration_test.dart`, los filtros de catálogo en `test/widget_test.dart` y el nuevo `test/reports_test.dart` con la lógica de periodos y las agregaciones del apartado Reportes).
+- Validación automatizada más reciente: `flutter analyze --no-fatal-infos` no reporta errores (quedan avisos informativos de APIs obsoletas de Flutter) y las **86 pruebas** pasan (incluye precios/mayoreo/descuento de inventario y el aviso vs. bloqueo de existencias en `test/product_pricing_test.dart`, la migración v1→v10 y las formas de pago de la Fase 2 en `test/integration_test.dart`, los filtros de catálogo en `test/widget_test.dart` y `test/reports_test.dart` con la lógica de periodos y las agregaciones del apartado Reportes).
 
 ## Pasos de "costos, granel y departamentos": qué falta
 

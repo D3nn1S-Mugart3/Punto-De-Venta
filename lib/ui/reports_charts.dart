@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/money.dart';
 import '../core/reports.dart';
@@ -25,7 +26,7 @@ Widget emptyChart(String message, ThemeData theme) => Center(
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(
-          Icons.insights_outlined,
+          LucideIcons.chartNoAxesCombined,
           size: 34,
           color: theme.colorScheme.outline,
         ),

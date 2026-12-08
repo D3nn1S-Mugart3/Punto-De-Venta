@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../scanner/barcode_decoder.dart';
 import 'app_theme.dart';
@@ -118,7 +119,7 @@ class _CameraScannerScreenState extends State<CameraScannerScreen> {
       appBar: AppBar(
         title: const Text('Escáner por cámara'),
         leading: IconButton(
-          icon: const Icon(Icons.close),
+          icon: const Icon(LucideIcons.x),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -137,7 +138,7 @@ class _CameraScannerScreenState extends State<CameraScannerScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.videocam_off_outlined,
+                LucideIcons.videoOff,
                 size: 64,
                 color: theme.colorScheme.error,
               ),
@@ -146,7 +147,7 @@ class _CameraScannerScreenState extends State<CameraScannerScreen> {
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.arrow_back),
+                icon: const Icon(LucideIcons.arrowLeft),
                 label: const Text('Volver a la venta'),
               ),
             ],
@@ -215,7 +216,7 @@ class _CameraScannerScreenState extends State<CameraScannerScreen> {
                   children: [
                     FilledButton.icon(
                       onPressed: _scanning ? null : _scan,
-                      icon: const Icon(Icons.center_focus_strong),
+                      icon: const Icon(LucideIcons.scan),
                       label: const Text('Escanear'),
                     ),
                     const SizedBox(width: 12),

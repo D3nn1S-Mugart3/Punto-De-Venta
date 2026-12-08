@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -102,7 +103,7 @@ class _CashScreenState extends State<CashScreen> {
                       controller: noteText,
                       decoration: const InputDecoration(
                         labelText: 'Nota (opcional)',
-                        prefixIcon: Icon(Icons.notes),
+                        prefixIcon: Icon(LucideIcons.banknote),
                       ),
                     ),
                   ],
@@ -323,7 +324,7 @@ class _CashScreenState extends State<CashScreen> {
                   onPressed: cash.activeSession == null
                       ? () => _runDialog(_CashAction.apertura)
                       : null,
-                  icon: Icons.login,
+                  icon: LucideIcons.logIn,
                   label: 'Apertura',
                   compactLabel: 'Abrir',
                 ),
@@ -332,7 +333,7 @@ class _CashScreenState extends State<CashScreen> {
                   onPressed: cash.activeSession != null
                       ? () => _runDialog(_CashAction.ingreso)
                       : null,
-                  icon: Icons.add_box_outlined,
+                  icon: LucideIcons.squarePlus,
                   label: 'Ingreso',
                   compactLabel: 'Ingreso',
                 ),
@@ -341,7 +342,7 @@ class _CashScreenState extends State<CashScreen> {
                   onPressed: cash.activeSession != null
                       ? () => _runDialog(_CashAction.retiro)
                       : null,
-                  icon: Icons.remove_circle_outline,
+                  icon: LucideIcons.circleMinus,
                   label: 'Retiro',
                   compactLabel: 'Retiro',
                 ),
@@ -397,7 +398,7 @@ class _CashScreenState extends State<CashScreen> {
           Row(
             children: [
               Icon(
-                session == null ? Icons.lock_outline : Icons.lock_open_outlined,
+                session == null ? LucideIcons.lock : LucideIcons.unlock,
                 color: sessionColor,
                 size: 20,
               ),
@@ -414,7 +415,7 @@ class _CashScreenState extends State<CashScreen> {
               if (session != null)
                 FilledButton.tonalIcon(
                   onPressed: () => _runDialog(_CashAction.cierre),
-                  icon: const Icon(Icons.logout),
+                  icon: const Icon(LucideIcons.logOut),
                   label: const Text('Cerrar turno'),
                 ),
             ],
@@ -479,12 +480,12 @@ class _CashScreenState extends State<CashScreen> {
         leading: CircleAvatar(
           backgroundColor: color.withValues(alpha: 0.12),
           child: Icon(switch (tx.kind) {
-            CashKind.apertura => Icons.login,
-            CashKind.ingreso => Icons.add_circle_outline,
-            CashKind.retiro => Icons.remove_circle_outline,
-            CashKind.venta => Icons.point_of_sale,
-            CashKind.cierre => Icons.logout,
-            CashKind.devolucion => Icons.assignment_return_outlined,
+            CashKind.apertura => LucideIcons.logIn,
+            CashKind.ingreso => LucideIcons.circlePlus,
+            CashKind.retiro => LucideIcons.circleMinus,
+            CashKind.venta => LucideIcons.shoppingCart,
+            CashKind.cierre => LucideIcons.logOut,
+            CashKind.devolucion => LucideIcons.undo2,
           }, color: color),
         ),
         title: Row(
