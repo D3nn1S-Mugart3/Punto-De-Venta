@@ -29,7 +29,7 @@ dependencies:
   crypto: ^3.0.6
 
   # Cámara en Windows (implementación oficial de camera para desktop)
-  camera: ^0.11.1
+  camera: ^0.12.2
   camera_windows: ^0.2.1+5
 
   # Acceso directo a la API de Windows (apertura del cajón de dinero ESC/POS)

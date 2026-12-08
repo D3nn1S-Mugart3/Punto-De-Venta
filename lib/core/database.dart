@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart' as mobile_sqlite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models.dart';
@@ -79,8 +80,12 @@ class AppDatabase {
   Future<void> init() async {
     if (_db != null) return;
 
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
+    if (Platform.isAndroid || Platform.isIOS) {
+      databaseFactory = mobile_sqlite.databaseFactory;
+    } else {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
 
     final dbPath = overridePath ?? await AppPaths.databaseFile();
     if (overridePath != null) {

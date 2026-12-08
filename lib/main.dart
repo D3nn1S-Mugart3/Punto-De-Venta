@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
@@ -29,7 +30,12 @@ Future<void> main() async {
   };
 
   // Una sola instancia: evita que dos procesos abran la misma base a la vez.
-  final isPrimary = await SingleInstance.instance.acquire();
+  // Android/iOS ya gestionan el ciclo de vida de una sola actividad. La
+  // reserva por puerto es solo para escritorio y puede dar falsos positivos
+  // en móviles si otro proceso ocupa ese puerto local.
+  final isPrimary =
+      Platform.isAndroid || Platform.isIOS ||
+      await SingleInstance.instance.acquire();
   if (!isPrimary) {
     AppLogger.instance.warning(
       'Se intentó abrir una segunda instancia; se bloqueó.',

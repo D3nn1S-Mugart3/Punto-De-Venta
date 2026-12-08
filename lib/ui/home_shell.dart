@@ -58,35 +58,110 @@ class _HomeShellState extends State<HomeShell> {
     setState(() => _screenRevision++);
   }
 
+  Future<void> _showMoreSections() async {
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final index in [4, 5, _settingsIndex])
+              ListTile(
+                leading: Icon(
+                  index == 4
+                      ? _destinations[index].icon
+                      : index == 5
+                      ? _destinations[index].icon
+                      : _settings.icon,
+                ),
+                title: Text(
+                  index == _settingsIndex
+                      ? _settings.label
+                      : _destinations[index].label,
+                ),
+                onTap: () => Navigator.pop(sheetContext, index),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null && mounted) setState(() => _index = selected);
+  }
+
   @override
   Widget build(BuildContext context) {
     context.watch<BusinessSettingsController>();
-    return Scaffold(
-      body: Row(
-        children: [
-          _Sidebar(
-            extended: _extended,
-            selectedIndex: _index,
-            onToggle: () => setState(() => _extended = !_extended),
-            onSelected: (value) => setState(() => _index = value),
-          ),
-          const VerticalDivider(width: 1, thickness: 1),
-          Expanded(
-            child: IndexedStack(
-              index: _index,
-              children: [
-                PosScreen(active: _index == 0),
-                const CashScreen(),
-                ProductsScreen(key: ValueKey('products_$_screenRevision')),
-                HistoryScreen(key: ValueKey('history_$_screenRevision')),
-                const ReportsScreen(),
-                BackupScreen(onRestored: _refreshAfterRestore),
-                const BusinessSettingsScreen(),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 700;
+        final pages = <Widget>[
+          PosScreen(active: _index == 0),
+          const CashScreen(),
+          ProductsScreen(key: ValueKey('products_$_screenRevision')),
+          HistoryScreen(key: ValueKey('history_$_screenRevision')),
+          const ReportsScreen(),
+          BackupScreen(onRestored: _refreshAfterRestore),
+          const BusinessSettingsScreen(),
+        ];
+        return Scaffold(
+          body: compact
+              ? IndexedStack(index: _index, children: pages)
+              : Row(
+                  children: [
+                    _Sidebar(
+                      extended: _extended,
+                      selectedIndex: _index,
+                      onToggle: () => setState(() => _extended = !_extended),
+                      onSelected: (value) => setState(() => _index = value),
+                    ),
+                    const VerticalDivider(width: 1, thickness: 1),
+                    Expanded(
+                      child: IndexedStack(index: _index, children: pages),
+                    ),
+                  ],
+                ),
+          bottomNavigationBar: compact
+              ? NavigationBar(
+                  selectedIndex: _index < 4 ? _index : 4,
+                  onDestinationSelected: (value) {
+                    if (value == 4) {
+                      _showMoreSections();
+                    } else {
+                      setState(() => _index = value);
+                    }
+                  },
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.point_of_sale_outlined),
+                      selectedIcon: Icon(Icons.point_of_sale),
+                      label: 'Venta',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.payments_outlined),
+                      selectedIcon: Icon(Icons.payments),
+                      label: 'Caja',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.inventory_2_outlined),
+                      selectedIcon: Icon(Icons.inventory_2),
+                      label: 'Productos',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.receipt_long_outlined),
+                      selectedIcon: Icon(Icons.receipt_long),
+                      label: 'Historial',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.more_horiz),
+                      selectedIcon: Icon(Icons.more_horiz),
+                      label: 'Más',
+                    ),
+                  ],
+                )
+              : null,
+        );
+      },
     );
   }
 }

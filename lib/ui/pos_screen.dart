@@ -81,7 +81,12 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _requestScanFocus() {
-    if (!mounted || !widget.active) return;
+    // En escritorio conviene dejar el campo listo para el lector USB. En
+    // móviles, el foco automático abre el teclado y consume gran parte de la
+    // pantalla; el usuario puede tocar el campo cuando quiera escribir.
+    if (!mounted || !widget.active || Platform.isAndroid || Platform.isIOS) {
+      return;
+    }
     _scanFocus.requestFocus();
   }
 
@@ -180,7 +185,7 @@ class _PosScreenState extends State<PosScreen> {
     _requestScanFocus();
   }
 
-  Future<void> _charge() async {
+  Future<bool> _charge() async {
     final pos = context.read<PosController>();
     final messenger = ScaffoldMessenger.of(context);
     final cash = context.read<CashController>();
@@ -200,17 +205,20 @@ class _PosScreenState extends State<PosScreen> {
             behavior: SnackBarBehavior.floating,
           ),
         );
-        return;
+        return false;
       }
-      if (!mounted) return;
+      if (!mounted) return false;
     }
 
     final result = await pos.charge();
-    if (!mounted || result == null) return;
+    if (!mounted || result == null) return false;
     _receivedText.clear();
     _referenceText.clear();
-    final ticketPath = await _printTicket(messenger, result.saleId);
-    if (!mounted) return;
+    final canOpenDesktopTicket = !Platform.isAndroid && !Platform.isIOS;
+    final ticketPath = canOpenDesktopTicket
+        ? await _printTicket(messenger, result.saleId)
+        : null;
+    if (!mounted) return false;
     await showDialog<void>(
       context: context,
       builder: (_) => _ChangeDialog(
@@ -219,12 +227,331 @@ class _PosScreenState extends State<PosScreen> {
         changeCents: result.changeCents,
         paymentMethod: result.paymentMethod,
         paymentReference: result.paymentReference,
+        canPrint: canOpenDesktopTicket,
         onPrint: ticketPath == null
             ? () => _printTicket(messenger, result.saleId)
             : () => openTicket(ticketPath),
       ),
     );
     _requestScanFocus();
+    return true;
+  }
+
+  Future<void> _openMobileCheckout({
+    required ThemeData theme,
+    required BusinessSettings settings,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => Consumer<CashController>(
+        builder: (context, currentCash, _) => Consumer<PosController>(
+          builder: (context, currentPos, _) => AnimatedPadding(
+            duration: const Duration(milliseconds: 180),
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+            ),
+            child: FractionallySizedBox(
+              heightFactor: 0.92,
+              child: _mobileCheckoutPanel(
+                theme: theme,
+                pos: currentPos,
+                cash: currentCash,
+                settings: settings,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted) _requestScanFocus();
+  }
+
+  Widget _mobileCheckoutPanel({
+    required ThemeData theme,
+    required PosController pos,
+    required CashController cash,
+    required BusinessSettings settings,
+  }) {
+    final readyToCharge =
+        pos.canCharge &&
+        (cash.activeSession != null || settings.autoOpenRegister);
+    final received = pos.receivedCents;
+    final change = pos.changeCents;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 12, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text('Cobrar venta', style: theme.textTheme.titleLarge),
+              ),
+              IconButton(
+                tooltip: 'Cerrar',
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(AppRadii.panel),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${pos.items.length} ${pos.items.length == 1 ? 'artículo' : 'artículos'}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      formatCents(pos.totalCents, settings: settings),
+                      style: theme.textTheme.headlineLarge?.copyWith(
+                        color: theme.colorScheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (pos.taxCents > 0)
+                      Text(
+                        'Subtotal ${formatCents(pos.subtotalCents, settings: settings)}'
+                        '  ·  Impuesto ${formatCents(pos.taxCents, settings: settings)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text('Forma de pago', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 10),
+              _mobilePaymentMethodSelector(theme, pos),
+              const SizedBox(height: 20),
+              if (pos.isCash) ...[
+                Text('¿Cuánto recibió?', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 10),
+                AmountField(
+                  controller: _receivedText,
+                  focusNode: _receivedFocus,
+                  label: 'Efectivo recibido',
+                  prefix: const Icon(Icons.payments_outlined),
+                  onChanged: pos.setReceivedFromText,
+                  onEnter: _chargeFromField,
+                  suffix: IconButton(
+                    tooltip: 'Borrar monto',
+                    onPressed: _clearReceived,
+                    icon: const Icon(Icons.clear),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _moneyQuickGrid(
+                  theme: theme,
+                  pos: pos,
+                  settings: settings,
+                  compact: true,
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(AppRadii.panel),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          received == null
+                              ? 'Cambio por entregar'
+                              : change < 0
+                              ? 'Falta por recibir'
+                              : 'Cambio por entregar',
+                          style: theme.textTheme.titleSmall,
+                        ),
+                      ),
+                      Text(
+                        received == null
+                            ? '—'
+                            : formatCents(change < 0 ? -change : change, settings: settings),
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: received == null
+                              ? theme.colorScheme.outline
+                              : change < 0
+                              ? theme.colorScheme.error
+                              : AppColors.success,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                TextField(
+                  controller: _referenceText,
+                  onChanged: pos.setPaymentReference,
+                  decoration: InputDecoration(
+                    labelText: pos.paymentMethod == PaymentMethod.card
+                        ? 'Referencia de tarjeta (opcional)'
+                        : 'Referencia de transferencia (opcional)',
+                    prefixIcon: Icon(
+                      pos.paymentMethod == PaymentMethod.card
+                          ? Icons.credit_card
+                          : Icons.account_balance_outlined,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  pos.paymentMethod == PaymentMethod.card
+                      ? 'Confirma el cobro en tu terminal antes de continuar.'
+                      : 'Verifica que el depósito se haya recibido antes de continuar.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
+              if (cash.activeSession == null) ...[
+                const SizedBox(height: 16),
+                Text(
+                  settings.autoOpenRegister
+                      ? 'La caja se abrirá automáticamente al confirmar.'
+                      : 'Abre un turno de caja antes de cobrar.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: settings.autoOpenRegister
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.error,
+                  ),
+                ),
+                if (!settings.autoOpenRegister) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _openRegister,
+                    icon: const Icon(Icons.lock_open_outlined),
+                    label: const Text('Abrir caja'),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                  textStyle: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                onPressed: readyToCharge && !pos.selling
+                    ? () async {
+                        final charged = await _charge();
+                        if (charged && mounted) Navigator.pop(context);
+                      }
+                    : null,
+                icon: const Icon(Icons.point_of_sale),
+                label: Text(
+                  'Cobrar ${formatCents(pos.totalCents, settings: settings)}',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _mobilePaymentMethodSelector(ThemeData theme, PosController pos) {
+    final methods = [
+      (PaymentMethod.cash, 'Efectivo', Icons.payments_outlined),
+      (PaymentMethod.card, 'Tarjeta', Icons.credit_card),
+      (PaymentMethod.transfer, 'Transfer.', Icons.account_balance_outlined),
+    ];
+    Widget methodTile(PaymentMethod method, String label, IconData icon) {
+      final selected = pos.paymentMethod == method;
+      return Material(
+        color: selected
+            ? theme.colorScheme.secondaryContainer
+            : theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.panel),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.panel),
+          onTap: () {
+            if (selected) return;
+            pos.setPaymentMethod(method);
+            _receivedText.clear();
+          },
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 76),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadii.panel),
+              border: Border.all(
+                color: selected
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.outlineVariant,
+                width: selected ? 2 : 1,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  color: selected
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.outline,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        for (var index = 0; index < methods.length; index++) ...[
+          if (index > 0) const SizedBox(width: 8),
+          Expanded(
+            child: methodTile(
+              methods[index].$1,
+              methods[index].$2,
+              methods[index].$3,
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   /// Abre el turno de caja desde la propia pantalla de venta, sin ir a Caja.
@@ -534,13 +861,19 @@ class _PosScreenState extends State<PosScreen> {
             }
 
             return AlertDialog(
+              scrollable: Platform.isAndroid || Platform.isIOS,
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: Platform.isAndroid || Platform.isIOS ? 16 : 40,
+                vertical: 24,
+              ),
               title: const Text('Artículo varios'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextField(
                     controller: nameController,
-                    autofocus: true,
+                    autofocus: !Platform.isAndroid && !Platform.isIOS,
+                    textInputAction: TextInputAction.next,
                     textCapitalization: TextCapitalization.sentences,
                     decoration: const InputDecoration(
                       labelText: 'Descripción',
@@ -554,16 +887,19 @@ class _PosScreenState extends State<PosScreen> {
                     label: 'Precio unitario',
                     hint: '0.00',
                     prefix: const Icon(Icons.attach_money),
+                    textInputAction: TextInputAction.next,
                     onEnter: submit,
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: qtyController,
                     keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.done,
                     decoration: const InputDecoration(
                       labelText: 'Cantidad',
                       prefixIcon: Icon(Icons.numbers),
                     ),
+                    onSubmitted: (_) => submit(),
                   ),
                   if (error != null)
                     Padding(
@@ -641,41 +977,61 @@ class _PosScreenState extends State<PosScreen> {
         backgroundColor: theme.colorScheme.surfaceContainerLowest,
         body: Column(
           children: [
-            _Header(
-              cashBalanceCents: cash.balanceCents,
-              businessName: business.businessName,
+            SafeArea(
+              bottom: false,
+              child: _Header(
+                cashBalanceCents: cash.balanceCents,
+                businessName: business.businessName,
+              ),
             ),
             if (pos.selling) const LinearProgressIndicator(minHeight: 4),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      flex: 7,
-                      child: Column(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final compact = constraints.maxWidth < 760;
+                    if (compact) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           _scanBar(theme: theme, pos: pos),
-                          const SizedBox(height: 12),
-                          Expanded(
-                            child: _itemsList(theme: theme, pos: pos),
+                          const SizedBox(height: 8),
+                          Expanded(child: _itemsList(theme: theme, pos: pos)),
+                          _mobileCheckoutBar(
+                            theme: theme,
+                            pos: pos,
+                            cash: cash,
+                            settings: business,
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    SizedBox(
-                      width: 360,
-                      child: _totalsPanel(
-                        theme: theme,
-                        pos: pos,
-                        hasOpenCashSession: cash.activeSession != null,
-                        settings: business,
-                        canOpenDrawer: isAdmin,
-                      ),
-                    ),
-                  ],
+                      );
+                    }
+                    final totals = _totalsPanel(
+                      theme: theme,
+                      pos: pos,
+                      hasOpenCashSession: cash.activeSession != null,
+                      settings: business,
+                      canOpenDrawer: isAdmin,
+                    );
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          flex: 7,
+                          child: Column(
+                            children: [
+                              _scanBar(theme: theme, pos: pos),
+                              const SizedBox(height: 12),
+                              Expanded(child: _itemsList(theme: theme, pos: pos)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        SizedBox(width: 360, child: totals),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -684,6 +1040,78 @@ class _PosScreenState extends State<PosScreen> {
       ),
     );
   }
+
+  Widget _mobileCheckoutBar({
+    required ThemeData theme,
+    required PosController pos,
+    required CashController cash,
+    required BusinessSettings settings,
+  }) =>
+      SafeArea(
+        top: false,
+        child: Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: BorderRadius.circular(AppRadii.panel),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 12,
+                offset: const Offset(0, -3),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${pos.items.length} ${pos.items.length == 1 ? 'artículo' : 'artículos'}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                    Text(
+                      formatCents(pos.totalCents, settings: settings),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (pos.items.isNotEmpty)
+                IconButton(
+                  tooltip: 'Vaciar venta',
+                  onPressed: pos.selling ? null : _clear,
+                  icon: const Icon(Icons.delete_outline),
+                ),
+              const SizedBox(width: 4),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(112, 52),
+                ),
+                onPressed: pos.items.isEmpty || pos.selling
+                    ? null
+                    : () => _openMobileCheckout(
+                        theme: theme,
+                        settings: settings,
+                      ),
+                icon: const Icon(Icons.point_of_sale),
+                label: const Text('Cobrar'),
+              ),
+            ],
+          ),
+        ),
+      );
 
   Widget _scanBar({required ThemeData theme, required PosController pos}) {
     return Column(
@@ -695,7 +1123,7 @@ class _PosScreenState extends State<PosScreen> {
               child: TextField(
                 controller: _barcodeController,
                 focusNode: _scanFocus,
-                autofocus: true,
+                autofocus: !Platform.isAndroid && !Platform.isIOS,
                 textInputAction: TextInputAction.done,
                 style: const TextStyle(fontSize: 17, letterSpacing: 1.2),
                 decoration: InputDecoration(
@@ -856,6 +1284,15 @@ class _PosScreenState extends State<PosScreen> {
     final item = pos.items[index];
     final product = item.product;
     final selected = pos.selectedIndex == index;
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return _mobileItemRow(
+        theme: theme,
+        pos: pos,
+        index: index,
+        product: product,
+        selected: selected,
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -924,6 +1361,112 @@ class _PosScreenState extends State<PosScreen> {
                   onPressed: () => _removeAtWithUndo(index),
                   color: theme.colorScheme.error,
                   icon: const Icon(Icons.remove_circle_outline),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileItemRow({
+    required ThemeData theme,
+    required PosController pos,
+    required int index,
+    required Product product,
+    required bool selected,
+  }) {
+    final item = pos.items[index];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: Material(
+        color: selected
+            ? theme.colorScheme.primaryContainer.withValues(alpha: 0.45)
+            : theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.panel),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.panel),
+          onTap: () => _editQuantity(index),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 6, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    if (resolveProductImagePath(product.imagePath)
+                        case final path?) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadii.image),
+                        child: Image.file(
+                          File(path),
+                          width: 38,
+                          height: 38,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Text(
+                        product.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Quitar artículo',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _removeAtWithUndo(index),
+                      color: theme.colorScheme.error,
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 2, top: 2, bottom: 6),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '${formatCents(product.priceCents)} c/u',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                      _stockInline(theme, product, item.quantity),
+                    ],
+                  ),
+                ),
+                Row(
+                  children: [
+                    _qtyControl(theme: theme, pos: pos, index: index),
+                    const Spacer(),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Importe',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                        Text(
+                          formatCents(item.lineTotalCents),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1316,8 +1859,9 @@ class _PosScreenState extends State<PosScreen> {
     required ThemeData theme,
     required PosController pos,
     required BusinessSettings settings,
+    bool compact = false,
   }) {
-    const bills = [20, 50, 100, 200, 500, 1000];
+    final bills = compact ? [50, 100, 200, 500] : [20, 50, 100, 200, 500, 1000];
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -1353,37 +1897,58 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final businessTitle = businessName.trim().isEmpty
+        ? 'PUNTO DE VENTA'
+        : businessName.toUpperCase();
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-      child: Row(
-        children: [
-          Icon(Icons.storefront, size: 28, color: theme.colorScheme.primary),
-          const SizedBox(width: 8),
-          Text(
-            businessName.toUpperCase(),
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.5,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 520;
+          final name = Text(
+            businessTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: (compact
+                    ? theme.textTheme.titleMedium
+                    : theme.textTheme.titleLarge)
+                ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.5),
+          );
+          final balance = Chip(
+            visualDensity: VisualDensity.compact,
+            avatar: Icon(Icons.payments, size: 18, color: theme.colorScheme.primary),
+            label: Text(
+              compact
+                  ? formatCents(cashBalanceCents)
+                  : 'En caja: ${formatCents(cashBalanceCents)}',
+              style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
             ),
-          ),
-          const Spacer(),
-          Tooltip(
-            message: 'Dinero en el cajero',
-            child: Chip(
-              avatar: Icon(
-                Icons.payments,
-                size: 18,
-                color: theme.colorScheme.primary,
-              ),
-              label: Text(
-                'En caja: ${formatCents(cashBalanceCents)}',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
+          );
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.storefront, size: 24, color: theme.colorScheme.primary),
+                    const SizedBox(width: 8),
+                    Expanded(child: name),
+                    balance,
+                  ],
                 ),
-              ),
-            ),
-          ),
-        ],
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Icon(Icons.storefront, size: 28, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(child: name),
+              const SizedBox(width: 12),
+              Tooltip(message: 'Dinero en el cajero', child: balance),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1396,6 +1961,7 @@ class _ChangeDialog extends StatelessWidget {
     required this.changeCents,
     required this.paymentMethod,
     required this.paymentReference,
+    required this.canPrint,
     required this.onPrint,
   });
 
@@ -1404,6 +1970,7 @@ class _ChangeDialog extends StatelessWidget {
   final int changeCents;
   final PaymentMethod paymentMethod;
   final String? paymentReference;
+  final bool canPrint;
   final Future<void> Function() onPrint;
 
   @override
@@ -1452,11 +2019,12 @@ class _ChangeDialog extends StatelessWidget {
         ],
       ),
       actions: [
-        OutlinedButton.icon(
-          onPressed: () => onPrint(),
-          icon: const Icon(Icons.print_outlined),
-          label: const Text('Imprimir ticket'),
-        ),
+        if (canPrint)
+          OutlinedButton.icon(
+            onPressed: () => onPrint(),
+            icon: const Icon(Icons.print_outlined),
+            label: const Text('Imprimir ticket'),
+          ),
         FilledButton(
           autofocus: true,
           onPressed: () => Navigator.pop(context),

@@ -255,6 +255,26 @@ class _CashScreenState extends State<CashScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cash = context.watch<CashController>();
+    final compact = MediaQuery.sizeOf(context).width < 480;
+
+    Widget actionButton({
+      required VoidCallback? onPressed,
+      required IconData icon,
+      required String label,
+      required String compactLabel,
+    }) =>
+        Expanded(
+          child: compact
+              ? FilledButton.tonal(
+                  onPressed: onPressed,
+                  child: Text(compactLabel),
+                )
+              : FilledButton.tonalIcon(
+                  onPressed: onPressed,
+                  icon: Icon(icon),
+                  label: Text(label),
+                ),
+        );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Caja')),
@@ -299,34 +319,31 @@ class _CashScreenState extends State<CashScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: cash.activeSession == null
-                        ? () => _runDialog(_CashAction.apertura)
-                        : null,
-                    icon: const Icon(Icons.login),
-                    label: const Text('Apertura'),
-                  ),
+                actionButton(
+                  onPressed: cash.activeSession == null
+                      ? () => _runDialog(_CashAction.apertura)
+                      : null,
+                  icon: Icons.login,
+                  label: 'Apertura',
+                  compactLabel: 'Abrir',
                 ),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: cash.activeSession != null
-                        ? () => _runDialog(_CashAction.ingreso)
-                        : null,
-                    icon: const Icon(Icons.add_box_outlined),
-                    label: const Text('Ingreso'),
-                  ),
+                actionButton(
+                  onPressed: cash.activeSession != null
+                      ? () => _runDialog(_CashAction.ingreso)
+                      : null,
+                  icon: Icons.add_box_outlined,
+                  label: 'Ingreso',
+                  compactLabel: 'Ingreso',
                 ),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: cash.activeSession != null
-                        ? () => _runDialog(_CashAction.retiro)
-                        : null,
-                    icon: const Icon(Icons.remove_circle_outline),
-                    label: const Text('Retiro'),
-                  ),
+                actionButton(
+                  onPressed: cash.activeSession != null
+                      ? () => _runDialog(_CashAction.retiro)
+                      : null,
+                  icon: Icons.remove_circle_outline,
+                  label: 'Retiro',
+                  compactLabel: 'Retiro',
                 ),
               ],
             ),

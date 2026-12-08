@@ -186,29 +186,46 @@ class _ProductsScreenState extends State<ProductsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final compact = MediaQuery.sizeOf(context).width < 520;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Productos'),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: OutlinedButton.icon(
+          if (compact) ...[
+            IconButton(
+              tooltip: 'Inventario',
               onPressed: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(builder: (_) => const InventoryScreen()),
               ),
-              icon: const Icon(Icons.history),
-              label: const Text('Inventario'),
+              icon: const Icon(Icons.inventory_2_outlined),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton.icon(
+            IconButton.filledTonal(
+              tooltip: 'Nuevo producto',
               onPressed: _create,
               icon: const Icon(Icons.add),
-              label: const Text('Nuevo producto'),
             ),
-          ),
+            const SizedBox(width: 4),
+          ] else ...[
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const InventoryScreen()),
+                ),
+                icon: const Icon(Icons.history),
+                label: const Text('Inventario'),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilledButton.icon(
+                onPressed: _create,
+                icon: const Icon(Icons.add),
+                label: const Text('Nuevo producto'),
+              ),
+            ),
+          ],
         ],
       ),
       body: Column(
@@ -218,7 +235,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             child: TextField(
               controller: _search,
               focusNode: _searchFocus,
-              autofocus: true,
+              autofocus: !Platform.isAndroid && !Platform.isIOS,
               decoration: InputDecoration(
                 hintText: 'Buscar por nombre o código de barras…',
                 prefixIcon: const Icon(Icons.search),
@@ -460,6 +477,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Widget _productTile(ThemeData theme, Product product) {
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return _mobileProductTile(theme, product);
+    }
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
@@ -550,6 +570,117 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 onPressed: () => _delete(product),
                 color: theme.colorScheme.error,
                 icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileProductTile(ThemeData theme, Product product) {
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.panel),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadii.panel),
+        onTap: () => _edit(product),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  _productThumb(product.imagePath, size: 48),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                product.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (!product.active) ...[
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.block,
+                                size: 16,
+                                color: theme.colorScheme.error,
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          product.barcode,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Opciones del producto',
+                    onSelected: (value) {
+                      if (value == 'edit') _edit(product);
+                      if (value == 'delete') _delete(product);
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'edit', child: Text('Editar')),
+                      PopupMenuItem(value: 'delete', child: Text('Eliminar')),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [_stockBadge(product), _profitChip(theme, product)],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Text(
+                    'Precio de venta',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                  const Spacer(),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        formatCents(product.priceCents),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

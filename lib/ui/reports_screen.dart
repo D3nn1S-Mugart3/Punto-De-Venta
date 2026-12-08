@@ -180,6 +180,55 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   Widget _periodBar(ThemeData theme) {
     final range = _range;
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<ReportPeriod>(
+                    value: _period,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Periodo'),
+                    items: [
+                      for (final period in ReportPeriod.values)
+                        DropdownMenuItem(
+                          value: period,
+                          child: Text(period.label),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) _selectPeriod(value);
+                    },
+                  ),
+                ),
+                if (_period == ReportPeriod.custom) ...[
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: 'Elegir fechas',
+                    onPressed: _pickCustomRange,
+                    icon: const Icon(Icons.date_range),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${range.label} · antes: ${range.previous.label}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Row(

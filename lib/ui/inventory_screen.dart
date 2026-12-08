@@ -341,24 +341,39 @@ class _InventoryScreenState extends State<InventoryScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final compact = MediaQuery.sizeOf(context).width < 520;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Inventario y proveedores'),
         actions: [
-          TextButton.icon(
-            onPressed: _addSupplier,
-            icon: const Icon(Icons.person_add_alt_1),
-            label: const Text('Proveedor'),
-          ),
-          const SizedBox(width: 8),
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton.icon(
+          if (compact) ...[
+            IconButton(
+              tooltip: 'Agregar proveedor',
+              onPressed: _addSupplier,
+              icon: const Icon(Icons.person_add_alt_1),
+            ),
+            IconButton.filledTonal(
+              tooltip: 'Registrar compra o ajuste',
               onPressed: _recordMovement,
               icon: const Icon(Icons.add_box_outlined),
-              label: const Text('Compra / ajuste'),
             ),
-          ),
+            const SizedBox(width: 4),
+          ] else ...[
+            TextButton.icon(
+              onPressed: _addSupplier,
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Proveedor'),
+            ),
+            const SizedBox(width: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton.icon(
+                onPressed: _recordMovement,
+                icon: const Icon(Icons.add_box_outlined),
+                label: const Text('Compra / ajuste'),
+              ),
+            ),
+          ],
         ],
         bottom: TabBar(
           controller: _tabs,
